@@ -1,0 +1,113 @@
+# Unreleased
+
+- [Fixed] Auto-fill with the weapons stowed planned a Draw and a Strike that could not run ("Action is no longer available"). It also no longer plans to draw a grenade and Strike with it: a grenade has no Strike.
+- [Fixed] A creature with the minion trait, such as a summoned one, has 2 actions a turn and no reactions, instead of 3 and a reaction.
+- [Fixed] With SF2e Starship Battle, plans no longer walk toward starships or target them, a starship's own turn gets no plan, and the actions taken at a battle station count toward the turn.
+- [Fixed] With SF2e Summons, Sustain a Spell renews the summoned creature instead of posting the spell's card again. Sustaining it from the reminder of SF2e Summons spends the action here and completes the planned step, and the end of the turn no longer offers to remove a creature that was sustained.
+- [Added] SF2e Combater, forked from PF2e Combater 3.13.0.
+- [Changed] socketlib is no longer required.
+- [Breaking][Changed] The module now requires the SF2e Toolkit module, which carries the look.
+- [Breaking][Removed] Support for the Pathfinder 2e and D&D 5e systems.
+- [Removed] Tactics, spells and reactions of Pathfinder 2e classes.
+- [Removed] The "enrage barbarians at combat start" setting.
+- [Fixed] A player could apply an Aid effect or end persistent damage on creatures through another player's character.
+- [Breaking][Removed] Integrations with other modules (PF2e Visioner, PF2e HUD, PF2e Hazarder, PF2e Bestiary Tracking, PF2e Summons Assistant, PF2e Workbench, Animater, Mark's Mods, PF2e Guarder, PF2e Commanderer, PF2e Exploit Vulnerability, PF2e Reaction Checker, Sundry, PF2e Sustain Reminder, PF2e Avoid Notice, PF2e Docker).
+- [Fixed] The panel refreshed twice on every turn change.
+- [Fixed] The panel or the actions window opened again when closed during a refresh.
+- [Fixed] The actions window kept the name of the first creature it showed.
+- [Fixed] Melee charges (Broadside Charge, Dive Bomb, Flying Rocket Punch) and other "make a melee Strike" activities were never suggested with no enemy in reach yet. They also go for an enemy the move can reach, and strike with the melee weapon even when a gun hits harder.
+- [Fixed] Undoing a turn with two moves left the token in place ("Skipped undo for movement").
+- [Changed] Check previews and effect timers no longer mention PF2e.
+- [Fixed] Two environmental protection settings were named and described wrongly. They are now "olfactory immunity" and "Starfinder armor only". What they do has not changed.
+- [Fixed] Saving Intel for the whole party erased facts learned while the window was open.
+- [Fixed] A private GM roll, or a roll from a hidden token, taught the party that Strike.
+- [Fixed] False information for AC offered damage types and no value. AC false facts saved before this update still show the damage type; remove and re-add them.
+- [Changed] After a critical failure on Recall Knowledge, the character can try once more; that attempt costs its action and always fails. A revealed false fact now notifies players like a true one.
+- [Fixed] The Recall Knowledge verdict focused "Critical Success" instead of the suggested result.
+- [Fixed] A spontaneous or innate spell known at a higher rank than its lowest one (Heal learned at ranks 1, 2 and 3) was always planned and cast at its lowest rank, spending that rank's slot.
+- [Fixed] The 3-action Heal and Harm asked for a template and drew a 5-foot burst. They now use their own 30-foot emanation, centered on the caster with nothing to place.
+- [Fixed] "Heal — vs. Undead" and "Harm — Heal Undead" were never offered: each was dropped as a copy of the spell's other mode. They now appear when the spell can reach a creature known to be undead.
+- [Fixed] A double-click ran the same step twice (two rolls, a wrong action count after undo).
+- [Fixed] Closing the roll dialog of a Strike marked the step done and spent its action. The step now stays pending, also when the system refuses the Strike for ammo or range.
+- [Fixed] Undoing a move with corners left the token in place and refunded the action.
+- [Fixed] Undo did nothing for Transfer Vitality, Environmental Protection, Iomedae's Shield and recovery checks. It now restores what it can and names the rest.
+- [Fixed] Undoing a player's spell whose area stays on the map, removing that area, or letting the spell end unsustained, could warn that the area was not removed when it was.
+- [Fixed] Undoing Retch left the card of its Fortitude save in the chat.
+- [Fixed] Recall Knowledge was free if the player reloaded, or the GM closed the dialog, before the ruling. The action is now spent when the check is rolled. So is Retch's, when its save is rolled.
+- [Changed] If the GM disconnects before ruling on a Recall Knowledge check, the roll is taken back and its action returned.
+- [Fixed] "Undo clear" could put one creature's steps into another creature's plan.
+- [Fixed] Steps the GM ran from a player's plan stayed pending for the player, who could run them again.
+- [Fixed] A player could stack Iomedae's Shield and Aid effects, and give back their own spent reaction, through the browser console.
+- [Breaking][Changed] `api.turn.setReaction(id, false)` is refused for players; only the GM gives a reaction back.
+- [Fixed] If the GM closed a Retch prompt, the player was asked to set the DC and the result.
+- [Fixed] A player could end any creature's persistent damage through the browser console.
+- [Changed] When a connected GM doesn't answer an Assisted Recovery request, nothing is rolled and the step stays pending.
+- [Fixed] One Recall Knowledge roll could be submitted again for other questions or creatures through the browser console.
+- [Fixed] A Recall Knowledge roll undone while the GM was ruling on it could still be ruled on, and taught Intel. The GM's verdict now closes.
+- [Fixed] A readied action could be used with the reaction already spent.
+- [Fixed] A delaying creature was still prompted for reactions and shown as able to react.
+- [Fixed] A reaction added to a world NPC during a fight was ignored by its tokens until a reload.
+- [Fixed] Two Transfer Vitality dialogs could heal more than the network held.
+- [Fixed] Double-clicking the Environmental Protection macro showed an "Item does not exist" error.
+- [Fixed] Installing or removing any armor upgrade refilled all environmental protection charges.
+- [Fixed] The force field's "absorbed" note showed only on the client that applied the damage and was lost on reload. On a creature no player owns, only the GM sees it.
+- [Fixed] The force field critical reminder followed the attacker's setting instead of the reader's.
+- [Fixed] A player who critically hit a creature with a force field saw the GM's reminder, with the flat check DC.
+- [Fixed] A finished "Turn On Environmental Protection" step was renamed "Turn Off".
+- [Fixed] For the GM, the window stayed on the creature it opened with, or showed "No active combatant" after changing scene.
+- [Fixed] Combater's windows jumped in front of other windows, and of its own dialogs, when something refreshed them.
+- [Fixed] With Foundry's light theme, names and buttons in Combater's windows were unreadable.
+- [Fixed] Names in the window and labels in Known creatures used a different font from the rest of the text.
+- [Fixed] The Intel button made NPC rows taller in the combat tracker.
+- [Changed] The window says "Plan complete" instead of "Turn complete" when every step is done: actions may be left.
+- [Fixed] A player with no creature in the encounter was told to start combat, and the window opened by itself on every turn.
+- [Fixed] On a newly placed NPC token, the first action was counted again in every later turn, and undoing an ability that recharges left it unavailable.
+- [Added] With Combater disabled for players, they get a Recall Knowledge button on enemies in the combat tracker. On their own turn it spends the action.
+- [Changed] The Delay menu says that Shift-click chooses the creature to act after.
+- [Fixed] `api.turn.recall` named the token in its question when the combat tracker shows that combatant under another name.
+- [Fixed] "Hide Auto-fill from players" now applies to panels already open.
+- [Changed] Scrollbars in Combater's windows are grey instead of Foundry's red.
+- [Changed] Combater's windows use the graphite palette shared by the SF2e modules.
+- [Changed] Dialogs share the look of the other SF2e modules, and their buttons say what they do.
+- [Changed] Reaction, aid, readied-action and Recall Knowledge cards share the look of the other SF2e modules; a result is a chip with an icon.
+- [Changed] The Tactic, Turn intent, Loadout, Effect clock and Minimal parts windows share the look of the other SF2e modules.
+- [Changed] The Intel window and the action browser share the look of the other SF2e modules.
+- [Changed] Selected and current things are marked in violet, what waits on you in gold, and options are toggles, as in the other SF2e modules.
+- [Changed] The panel's buttons are the chamfered button of the other SF2e modules; a step's kind is told by icon and label, not colour.
+- [Changed] The panel follows the look of the other SF2e modules: an action's cost is shown by its glyph, violet marks what is current or selected, and small text is larger.
+- [Fixed] Undoing a Strike now returns the ammunition it spent.
+- [Added] Area Fire and Auto-Fire run from the plan now spend ammunition, and undo returns it. A setting turns this off.
+- [Fixed] Primary Target with an area weapon no longer spends ammunition for its Strike.
+- [Fixed] Weapons with built-in ammunition are no longer shown as empty.
+- [Changed] Area Fire and Auto-Fire no longer target loot, hazards, dead creatures or tokens the GM has hidden.
+- [Added] Area Fire and Auto-Fire steps show how many creatures they cover and how many rounds they cost.
+- [Added] Area Fire and Auto-Fire cards from the character sheet have a button that spends the ammunition, with undo.
+- [Changed] Area Fire and Auto-Fire run by a player no longer target, or spend ammunition for, creatures the player can't see. The card names them to the GM only.
+- [Changed] Area spells and other area actions a player runs from the plan, or places on the map, no longer target creatures the player can't see. The card names them to the GM only.
+- [Added] The card of an Area Fire or Auto-Fire run from the plan shows the rounds it spent, and how many creatures they cover when there are too few.
+- [Added] Pointing at a finished plan step shows what it did.
+- [Fixed] A planned move said "Ends 15 ft from" a creature that is 20 ft away: diagonals after the first were counted as 5 ft. The Strike after it also kept the old distance when you chose another square; now only the move shows it.
+- [Fixed] A planned step stopped naming its target once you targeted that same creature.
+- [Fixed] With no token selected, the window of a player with several creatures stayed on the first one when the turn went to another of theirs.
+- [Fixed] Closing the Transfer Vitality dialog marked the step as failed. The step now stays pending.
+- [Fixed] Pressing Auto-fill did nothing, and said nothing, when no turn could follow the rules in Turn intent. It now says so.
+- [Fixed] A burst the module recommends now starts from the corner of a square, as the rules say, and no longer from the middle of one. The middle could count a creature that no legal burst reaches.
+- [Fixed] The count of spent actions was lost for the rest of the turn when a creature above the current one joined or left the encounter, and when the creature whose turn it was got removed.
+- [Fixed] Removing a token while you were choosing a square for it put that move in the plan of the next creature in the window. The square picker now closes.
+- [Fixed] Hovering a Strike planned after a move did not highlight its target on the map.
+- [Fixed] Changing a Stride to another Speed while choosing its square kept the first Speed and offered no height for flying.
+- [Fixed] Ending the turn in which a sustained spell was cast offered to remove that spell as unsustained.
+- [Fixed] A planned Sustain step said "Action is no longer available" and could not be run unless the actions window was open.
+- [Fixed] The GM was asked to remove a sustained spell of a player's character that had just been cast or sustained.
+- [Fixed] Changing "Enable spell recommendations", "Planning engine" or another setting that decides what Auto-fill plans had no effect on a Combater window that was already open.
+- [Changed] Stunned gained during a creature's turn no longer takes actions at once and disappears: it stays and takes them from the next turn, as the rules say.
+- [Added] Stunned goes down by the actions it took when a turn begins, with a chat line for the GM and the owner.
+- [Fixed] A 10-foot reach now covers two squares diagonally (Player Core p.418), and a longer reach no longer counts every diagonal as 5 feet. This holds for suggestions, reachable squares and reaction prompts.
+- [Changed] While a square or an area is being chosen on the map, its button reads "Cancel", and Escape gives up only that choice instead of closing the windows.
+- [Added] Watch Out adds its +2 to the AC of the attack that triggered it: the attack card shows the new AC and result, and the reaction card says beforehand what it would change. It does not add to a circumstance bonus already in the AC.
+- [Added] After a Primary Target Strike hits, that creature's successful save against the area attack is shown as a failure on its save card, with the reason.
+- [Added] Actions listed under "Unavailable right now" can be added to the plan with the same + button. The step keeps the reason as a warning and runs: the GM decides whether it works. Auto-fill still ignores them.
+- [Fixed] Undoing a system action such as Take Cover or Avert Gaze left its effect on the creature.
+- [Fixed] Auras and reactions with a range ("within 30 feet") count diagonals as 5, 10, 5 feet (Player Core p.413). They counted 5 each, and prompted for creatures up to 45 feet away. A Tiny creature off the corner of its square is no longer measured too far to provoke.
+- [Fixed] Auras and reactions count height together with distance: 15 feet away and 15 feet up is no longer 15 feet, a creature is also adjacent beside the upper half of a larger one, and flying straight up or down is a move that can enter an aura or provoke.
+- [Changed] An aura no longer asks for a save from a creature it cannot reach through a wall or a closed door (line of effect, Player Core p.419). Coming round the corner into it counts as entering. What a wall stops is set on the wall itself.

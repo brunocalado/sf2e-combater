@@ -1,0 +1,213 @@
+<div class="combater-browser-shell{{#if compact}} is-compact{{/if}}">
+  {{#if builder}}
+    {{#*inline "actionRows"}}
+      {{#each actions}}
+        <div class="combater-action-row combater-browser-row sf-row {{#if favorite}}is-favorite{{/if}} {{#if disabled}}is-disabled{{/if}} {{#if userExcluded}}is-excluded{{/if}} {{#if overBudget}}is-over{{/if}} {{#if expanded}}is-expanded is-selected{{/if}}" {{#if canDragFavorite}}data-drag-row="{{favoriteEntryKey}}"{{/if}}>
+          {{#unless readonly}}
+          <button type="button" class="combater-favorite sf-btn is-quiet is-icon {{#if favorite}}is-active{{/if}}" data-favorite-action="{{key}}" data-tooltip="{{favoriteTitle}}" aria-label="{{favoriteTitle}}">
+            <i class="{{#if favorite}}fa-solid fa-star{{else}}fa-regular fa-star{{/if}}"></i>
+          </button>
+          {{/unless}}
+          {{#if img}}<img class="combater-browser-icon" src="{{img}}" alt="">{{else}}<span class="combater-browser-icon"></span>{{/if}}
+          <button type="button" class="combater-browser-main sf-btn is-quiet" data-expand-action="{{key}}" aria-expanded="{{#if expanded}}true{{else}}false{{/if}}" aria-label="{{@root.labels.expand}}: {{name}}">
+            <span class="combater-browser-name">{{name}}</span>
+            <span class="combater-browser-why">{{#if userExcluded}}<span class="is-warning"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i> {{localize "SF2E_COMBATER.Browser.HiddenForPlayers"}}</span> · {{/if}}{{#if rowTarget}}<span class="is-target">{{rowTarget}}</span> · {{/if}}{{#if rowWarning}}<span class="is-warning"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{rowWarning}}</span>{{else}}{{reason}}{{/if}}</span>
+          </button>
+          {{#if recharge}}
+          <span class="combater-browser-recharge sf-state is-sunk" data-tooltip="{{recharge.tooltip}}"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>{{recharge.rounds}}</span>
+          {{else}}
+          <span class="combater-browser-odds"{{#if oddsTooltipHtml}} data-tooltip-html="{{oddsTooltipHtml}}"{{else}}{{#if oddsTooltip}} data-tooltip="{{oddsTooltip}}"{{/if}}{{/if}}>{{odds}}</span>
+          {{/if}}
+          {{#unless readonly}}
+            {{#unless blockedByExclusion}}
+            <button type="button" class="combater-add-action sf-btn is-icon {{#if overBudget}}is-over{{/if}}" data-add-action="{{key}}" data-tooltip="{{addTooltip}}" aria-label="{{localize "SF2E_COMBATER.Browser.AddToPlanAria" name=name}}" {{#if overBudget}}disabled{{/if}}>
+              <i class="fa-solid fa-plus"></i>
+            </button>
+            {{/unless}}
+            {{#if canDragFavorite}}
+              <span class="combater-chip-tool combater-step-drag" data-drag-favorite="{{favoriteEntryKey}}" draggable="true" data-tooltip="{{localize "SF2E_COMBATER.Panel.DragToReorder"}}" aria-label="{{localize "SF2E_COMBATER.Panel.DragToReorderAria" name=name}}">
+                <i class="fa-solid fa-grip-vertical"></i>
+              </span>
+            {{/if}}
+          {{/unless}}
+          {{#if expanded}}
+            <div class="combater-browser-detail">
+              {{#if targetLabel}}<p class="combater-browser-detail-target">{{targetLabel}}</p>{{/if}}
+              {{#if hasExtraChips}}
+                <div class="combater-detail-chips" aria-label="{{localize "SF2E_COMBATER.Browser.ActionDetailsAria"}}">
+                  {{#each extraChips}}
+                    <span class="combater-detail-chip {{class}}"{{#if tooltipHtml}} data-tooltip-html="{{tooltipHtml}}"{{else}} data-tooltip="{{tooltip}}"{{/if}}>{{label}}</span>
+                  {{/each}}
+                </div>
+              {{/if}}
+              <div class="combater-browser-detail-actions">
+                {{#unless readonly}}
+                  {{#unless blockedByExclusion}}{{#unless hideUncounted}}
+                  <button type="button" class="combater-add-uncounted sf-btn is-small" data-add-uncounted="{{key}}" data-tooltip="{{localize "SF2E_COMBATER.Browser.AddUncounted"}}" aria-label="{{localize "SF2E_COMBATER.Browser.AddUncountedAria" name=name}}"><i class="fa-solid fa-bolt"></i> {{@root.labels.addUncounted}}</button>
+                  {{/unless}}{{/unless}}
+                  <button type="button" class="sf-btn is-small" data-exclude-action="{{key}}" data-tooltip="{{#if userExcluded}}{{localize "SF2E_COMBATER.Browser.RestoreAction"}}{{else}}{{localize "SF2E_COMBATER.Browser.HideAction"}}{{/if}}"><i class="fa-solid {{#if userExcluded}}fa-eye{{else}}fa-eye-slash{{/if}}"></i> {{#if userExcluded}}{{@root.labels.restore}}{{else}}{{@root.labels.hide}}{{/if}}</button>
+                {{/unless}}
+                <button type="button" class="sf-btn is-small" data-open-action="{{key}}" data-tooltip="{{localize "SF2E_COMBATER.Browser.OpenDetails"}}"><i class="fa-solid fa-book-open"></i> {{@root.labels.openSheet}}</button>
+              </div>
+            </div>
+          {{/if}}
+        </div>
+      {{else}}
+        {{#if isFavoritesSection}}
+          <p class="combater-favorites-hint sf-empty">{{@root.labels.favoritesHint}}</p>
+        {{else}}
+          <p class="sf-empty">{{localize "SF2E_COMBATER.Browser.NoActions"}}</p>
+        {{/if}}
+      {{/each}}
+    {{/inline}}
+    {{#*inline "actionTiles"}}
+      <div class="combater-browser-tiles">
+      {{#each actions}}
+        <button type="button" class="combater-browser-tile{{#if favorite}} is-favorite{{/if}}{{#if disabled}} is-disabled{{/if}}{{#if userExcluded}} is-excluded{{/if}}{{#if overBudget}} is-over{{/if}}"{{#unless readonly}}{{#unless blockedByExclusion}} data-tile-add="{{key}}"{{#if overBudget}} data-tile-over{{/if}}{{#if hideUncounted}} data-tile-no-uncounted{{/if}}{{/unless}} data-tile-favorite="{{key}}"{{/unless}} data-tooltip="{{tileTooltip}}" aria-label="{{tileTooltip}}">
+          {{#if tileImg}}<img src="{{tileImg}}" alt="">{{/if}}
+          <span class="combater-browser-tile-name">{{name}}&nbsp;<span class="combater-browser-tile-info" data-tile-info="{{key}}" role="button" data-tooltip="{{localize "SF2E_COMBATER.Browser.OpenDetails"}}" aria-label="{{localize "SF2E_COMBATER.Browser.OpenDetails"}}"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></span></span>
+          {{#if favorite}}<i class="fa-solid fa-star combater-browser-tile-star" aria-hidden="true"></i>{{/if}}
+          {{#if recharge}}<span class="combater-browser-tile-badge is-recharge"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i>{{recharge.rounds}}</span>{{else if odds}}<span class="combater-browser-tile-badge">{{odds}}</span>{{/if}}
+        </button>
+      {{else}}
+        {{#if isFavoritesSection}}
+          <p class="combater-favorites-hint sf-empty">{{@root.labels.favoritesHint}}</p>
+        {{else}}
+          <p class="sf-empty">{{localize "SF2E_COMBATER.Browser.NoActions"}}</p>
+        {{/if}}
+      {{/each}}
+      </div>
+    {{/inline}}
+    <div class="combater-browser-header">
+      <nav class="combater-tabs sf-tabs" aria-label="{{localize "SF2E_COMBATER.Browser.TabsAria"}}">
+        {{#each builder.tabsList}}
+          <button type="button" data-tab="{{id}}" class="{{#if active}}active{{/if}}"{{#if @root.compact}} data-tooltip="{{label}}" aria-label="{{label}}"{{/if}}>
+            <img class="combater-tab-glyph" src="{{glyphIcon}}" alt="">
+            <span>{{label}}</span>
+            <span class="combater-tab-count">{{count}}</span>
+          </button>
+        {{/each}}
+      </nav>
+      <div class="combater-browser-toolbar">
+        <label class="combater-search sf-search">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <input type="search" class="sf-input" data-search-actions value="{{builder.searchQuery}}" placeholder="{{localize "SF2E_COMBATER.Browser.SearchPlaceholder" label=builder.activeTabLabel}}" aria-label="{{localize "SF2E_COMBATER.Browser.SearchAria" label=builder.activeTabLabel}}" autocomplete="off">
+        </label>
+        {{#unless readonly}}
+        <button type="button" class="combater-browser-toggle sf-btn is-small" data-show-excluded aria-pressed="{{showExcluded}}" data-tooltip="{{localize "SF2E_COMBATER.Browser.ShowHidden"}}"><i class="fa-solid fa-eye-slash"></i><span class="combater-browser-toggle-label"> {{hiddenLabel}}</span></button>
+        {{/unless}}
+        <button type="button" class="combater-browser-toggle sf-btn is-small" data-browser-unavailable aria-pressed="{{#if showUnavailable}}true{{else}}false{{/if}}" data-tooltip="{{unavailableTooltip}}" aria-label="{{unavailableTooltip}}"><i class="fa-solid fa-ban"></i><span class="combater-browser-toggle-label"> {{unavailableLabel}}</span></button>
+        <button type="button" class="combater-browser-toggle sf-btn is-small" data-browser-sort data-tooltip="{{sortTooltip}}{{#if compact}}: {{sortLabel}}{{/if}}"><i class="fa-solid fa-arrow-down-wide-short"></i><span class="combater-browser-toggle-label"> {{sortLabel}}</span></button>
+        <button type="button" class="combater-browser-toggle is-compact-toggle sf-btn is-icon" data-browser-compact aria-pressed="{{#if compact}}true{{else}}false{{/if}}" data-tooltip="{{compactTooltip}}" aria-label="{{compactTooltip}}"><i class="fa-solid {{#if compact}}fa-list{{else}}fa-table-cells{{/if}}"></i></button>
+      </div>
+      {{#if browserBar}}
+      <div class="combater-browser-bar {{#if browserBar.over}}is-over{{/if}}">
+        {{#if browserBar.pips.length}}<span class="combater-browser-pips" aria-hidden="true">{{#each browserBar.pips}}<span class="action-glyph">1</span>{{/each}}</span>{{/if}}
+        <span>{{#if browserBar.over}}<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{/if}}<strong>{{browserBar.remainingLabel}}</strong>{{#if browserBar.overLabel}} · {{browserBar.overLabel}}{{/if}}</span>
+        {{#if browserBar.sharedTarget}}<span class="combater-browser-bar-target">{{browserBar.sharedTargetLabel}} <strong>{{browserBar.sharedTarget}}</strong></span>{{/if}}
+      </div>
+      {{/if}}
+    </div>
+
+    <section class="combater-body">
+      <div class="combater-plan-list">
+        {{#if builder.searchQuery}}
+          {{#each builder.mergedSearchResults}}
+            <article class="combater-action-section">
+              <header class="combater-section-head">
+                <strong class="sf-label">{{label}}</strong>
+                <span class="combater-section-tag sf-tag">{{tabLabel}}</span>
+                {{#if countLabel}}<span class="combater-section-count">{{countLabel}}</span>{{/if}}
+              </header>
+              <div class="combater-section-list" {{#if isFavoritesSection}}data-drag-list{{/if}}>
+                {{#if @root.compact}}{{> actionTiles}}{{else}}{{> actionRows}}{{/if}}
+              </div>
+            </article>
+          {{else}}
+            <p class="sf-empty">{{localize "SF2E_COMBATER.Browser.NoActions"}}</p>
+          {{/each}}
+        {{else}}
+          {{#each builder.tabsList}}
+            {{#if active}}
+              {{#each sections}}
+                <article class="combater-action-section">
+                  <header class="combater-section-head">
+                    <strong class="sf-label">{{label}}</strong>
+                    {{#if countLabel}}<span class="combater-section-count">{{countLabel}}</span>{{/if}}
+                  </header>
+                  <div class="combater-section-list" {{#if isFavoritesSection}}data-drag-list{{/if}}>
+                    {{#if @root.compact}}{{> actionTiles}}{{else}}{{> actionRows}}{{/if}}
+                  </div>
+                </article>
+              {{/each}}
+            {{/if}}
+          {{/each}}
+        {{/if}}
+
+        {{#if showUnavailable}}
+          <article class="combater-action-section combater-unavailable-section">
+            <header class="combater-section-head">
+              <strong class="sf-label">{{unavailableTitle}}</strong>
+              <span class="combater-section-count">{{unavailable.length}}</span>
+            </header>
+            <div class="combater-section-list">
+              {{#each unavailable}}
+                <div class="combater-unavailable-row sf-row">
+                  <span class="combater-unavailable-name">{{name}}</span>
+                  <span class="combater-unavailable-cost">{{costLabel}}</span>
+                  {{#unless @root.readonly}}{{#if canAdd}}
+                  <button type="button" class="combater-add-action sf-btn is-icon" data-add-unavailable="{{key}}" data-tooltip="{{@root.addAnywayTooltip}}" aria-label="{{localize "SF2E_COMBATER.Browser.AddToPlanAria" name=name}}"><i class="fa-solid fa-plus"></i></button>
+                  {{/if}}{{/unless}}
+                  <span class="combater-unavailable-reason">{{reason}}</span>
+                </div>
+              {{else}}
+                <p class="sf-empty">{{@root.unavailableEmpty}}</p>
+              {{/each}}
+            </div>
+          </article>
+        {{/if}}
+
+        {{#if showDebug}}
+          <div class="combater-debug">
+            <details>
+              <summary>{{localize "SF2E_COMBATER.Browser.DebugCandidates" count=debug.candidates.length}}</summary>
+              {{#each debug.candidates}}
+                <div class="debug-row">
+                  <span>{{name}}</span>
+                  <code data-tooltip="{{profile}}">{{source}}{{#if role}}/{{role}}{{/if}}</code>
+                  <span>{{costLabel}}</span>
+                  <span>{{#if skillCheckLabel}}{{skillCheckLabel}}{{else}}{{#if targetLabel}}{{targetLabel}}{{else}}{{score}}{{/if}}{{/if}}</span>
+                </div>
+              {{/each}}
+            </details>
+            <details>
+              <summary>{{localize "SF2E_COMBATER.Browser.DebugRejected" count=debug.rejected.length}}</summary>
+              {{#each debug.rejected}}
+                <div class="debug-row">
+                  <span>{{action.name}}</span>
+                  <code data-tooltip="{{action.source}}">{{action.source}}</code>
+                  <span>{{reason}}</span>
+                </div>
+              {{/each}}
+            </details>
+            <details>
+              <summary>{{localize "SF2E_COMBATER.Browser.DebugDetected" count=debug.detected.length}}</summary>
+              {{#each debug.detected}}
+                <div class="debug-row">
+                  <span>{{name}}</span>
+                  <code data-tooltip="{{profile}}">{{source}}{{#if role}}/{{role}}{{/if}}</code>
+                  <span>{{costLabel}}</span>
+                  <span>{{#if available}}{{localize "SF2E_COMBATER.Browser.Available"}}{{else}}{{localize "SF2E_COMBATER.Browser.Blocked"}}{{/if}}</span>
+                </div>
+              {{/each}}
+            </details>
+          </div>
+        {{/if}}
+      </div>
+    </section>
+  {{else}}
+    <section class="combater-body">
+      <p class="sf-empty">{{localize "SF2E_COMBATER.Browser.NoContext"}}</p>
+    </section>
+  {{/if}}
+</div>

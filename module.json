@@ -1,0 +1,47 @@
+{
+  "id": "sf2e-combater",
+  "title": "SF2e Combater",
+  "description": "Turn planner, action tracker and intel tracker for Starfinder 2e combat.",
+  "version": "0.0.1",
+  "url": "#{URL}#",
+  "manifest": "#{MANIFEST}#",
+  "download": "#{DOWNLOAD}#",
+  "compatibility": {
+    "minimum": "14.371",
+    "verified": "14.371"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "sf2e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "1.7.2",
+          "verified": "1.7.2"
+        }
+      }
+    ],
+    "requires": [
+      {
+        "id": "sf2e-toolkit",
+        "type": "module"
+      }
+    ]
+  },
+  "esmodules": [
+    "scripts/main.js"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "styles": [
+    "styles/combater.css"
+  ],
+  "flags": {
+    "canUpload": true
+  }
+}

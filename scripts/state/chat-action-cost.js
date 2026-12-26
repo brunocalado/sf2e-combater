@@ -1,0 +1,100 @@
+/*!
+ * SF2e Combater
+ * 2026 https://github.com/brunocalado
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3.
+ */
+import { SBATTLE_ID } from "../constants.js";
+import { systemFlags } from "../system.js";
+import { slugify } from "../engine/action/text.js";
+
+function numericCost(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isInteger(number) && number >= 0 && number <= 3 ? number : null;
+}
+
+// Only read the action heading. Description text often contains OTHER actions' glyphs.
+function headingData(message) {
+  const html = `${message.flavor ?? ""} ${message.content ?? ""}`;
+  const header = html.match(/<header\b[^>]*>[\s\S]*?<\/header>/i)?.[0];
+  const heading = (header ?? html).match(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]>/i)?.[0] ?? "";
+  const glyph = heading.match(/<span\b[^>]*class=["'][^"']*(?:action-glyph|pf2-icon)[^"']*["'][^>]*>([^<]*)<\/span>/i)?.[1]?.trim();
+  const cost = ({ A: 1, D: 2, T: 3, R: 0, F: 0, "1": 1, "2": 2, "3": 3 })[glyph] ?? null;
+  const label = heading.replace(/<span\b[\s\S]*?<\/span>/gi, "").replace(/<[^>]*>/g, "").trim();
+  return { cost, label };
+}
+
+function plainDescription(item) {
+  return String(item?.system?.description?.value ?? item?.description?.value ?? "")
+    .replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1")
+    .replace(/@\w+\[([^\]]*)\]/g, (_match, ref) => ref.split(".").at(-1))
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+// The Strides (or Steps) an action makes as part of itself: Doctor's Visitation ("You Stride, then
+// use Battle Medicine"), Covering Flare ("Stride twice"). The token's move for them is the action,
+// not another Stride. A Step is a walk on the canvas too, so both count as stride movement.
+export function includedMoveCount(item) {
+  const text = plainDescription(item);
+  const match = text.match(/\byou (?:can |may )?(?:stride|step)\b( twice)?/i)
+    ?? text.match(/(?:^|[.:!;]\s+)(?:stride|step)\b( twice)?/i);
+  if (!match) return 0;
+  return match[1] ? 2 : 1;
+}
+
+export function readChatAction(message) {
+  const station = message?.flags?.[SBATTLE_ID]?.actionCost;
+  if (station) return { ...station, origin: null, phase: "card", spell: false, movement: false };
+  const flags = systemFlags(message);
+  const context = flags.context ?? {};
+  const type = context.type ?? message?.rolls?.[0]?.options?.type ?? "";
+  if (message?.isDamageRoll || message?.isReroll || context.isReroll
+    || ["damage-roll", "saving-throw", "flat-check", "initiative", "initiative-roll", "recovery-check", "counteract-check"].includes(type)) return null;
+  const options = Array.from(context.options ?? []);
+  if (options.some((option) => /^(?:self:)?action:cost:(?:reaction|free)$/.test(option))) return null;
+  const explicit = options.find((option) => /^self:action:cost:[0-3]$/.test(option))
+    ?? options.find((option) => /^action:cost:[0-3]$/.test(option));
+  const heading = headingData(message);
+  let item;
+  try { item = message.item; } catch (_error) { /* A deleted origin must not break chat. */ }
+  const itemCost = item?.actionCost;
+  const actionType = itemCost?.type ?? item?.system?.actionType?.value;
+  if (["reaction", "free", "passive"].includes(actionType)) return null;
+  const isStrike = type === "attack-roll" && (options.includes("action:strike")
+    || ["weapon", "melee"].includes(item?.type));
+  const cost = numericCost(explicit?.split(":").at(-1)) ?? heading.cost
+    ?? numericCost(itemCost?.value ?? item?.system?.actions?.value ?? (item?.type === "spell" ? item?.system?.time?.value : null))
+    ?? (isStrike ? 1 : null);
+  if (!cost) return null;
+  const slug = isStrike ? "strike" : options.find((option) => /^action:[^:]+$/.test(option))?.slice(7)
+    ?? item?.slug ?? item?.system?.slug ?? slugify(heading.label);
+  const movement = ["stride", "step", "swim", "fly", "climb", "burrow", "leap"].includes(slug);
+  const includedMoves = movement || isStrike || item?.type === "spell" ? 0 : includedMoveCount(item);
+  return {
+    cost,
+    slug,
+    label: item?.name ?? heading.label ?? slug,
+    origin: flags.origin?.uuid ?? (context.type === "self-effect" ? context.item : null),
+    phase: type.endsWith("-roll") || type.endsWith("-check") ? "roll" : "card",
+    spell: item?.type === "spell" || Boolean(flags.casting),
+    movement,
+    ...(includedMoves ? { includedMoves } : {}),
+  };
+}
+
+// A free action that stands you up (Kip Up: "You stand up."). It costs nothing, but it is the
+// Stand behind the Prone removal that follows, so that removal must not cost an action either.
+export function readFreeStand(message) {
+  let item;
+  try { item = message?.item; } catch (_error) { return null; }
+  if (!item) return null;
+  const actionType = item.actionCost?.type ?? item.system?.actionType?.value;
+  if (actionType !== "free") return null;
+  const slug = item.slug ?? item.system?.slug ?? "";
+  const description = String(item.system?.description?.value ?? "");
+  if (slug !== "kip-up" && !/\byou stand(?: up)?\b/i.test(description.replace(/<[^>]*>/g, " "))) return null;
+  return { cost: 0, slug: "stand", label: item.name ?? "Stand", freeStand: true, phase: "card" };
+}

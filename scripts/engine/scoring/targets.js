@@ -1,0 +1,528 @@
+/*!
+ * SF2e Combater
+ * 2026 https://github.com/brunocalado
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3.
+ */
+import { hasDemoralizeImmunity } from "../../rules/demoralize-immunity.js";
+import { battlefieldPressure } from "../../rules/battlefield-analysis.js";
+import { aggroProfile, aggroTargetValue } from "../../rules/aggro.js";
+import { livingMarkedTarget, readCombatState, targetHasMarkState, targetHasTokenMark, targetIsDefeated } from "../../rules/combat-state.js";
+import { entityKey } from "../../foundry-data.js";
+import { isSelfCenteredAreaAction } from "../action/requirements.js";
+import { allyThreatensTarget, canStrikeTargetFromCurrentPosition, movementGridMetrics } from "../../readers/action/reach.js";
+import { slugify as slugText } from "../action/text.js";
+import { normalizedActionFacts } from "../action/facts.js";
+import {
+  actionTraitSlugs,
+  canUseTargetDefenses,
+  attackReaches,
+  canUseTargetSave,
+  contextActorDocument,
+  damageAdjustment,
+  hasAnyCondition,
+  hasCondition,
+  hpPercent,
+  inRange,
+  isAreaAction,
+  isOffensiveRole,
+  maxRange,
+  requiresTargetableEnemy,
+  targetDc,
+  targetDcLabel,
+  targetFullyImmuneToDamage,
+  targetImmuneToActionTraits,
+  targetTraitSlugs,
+} from "./facts.js";
+import { canAttackTarget, contextAllies, contextEnemies, firstContextTarget } from "../target-pool.js";
+import { activityMoveReach, profileReach } from "./tactic-helpers.js";
+import { grabbedBySelf } from "../own-grab.js";
+import { actionSkillDcSlug, skillCheckScore } from "./skills.js";
+import { t } from "../../i18n.js";
+import { W } from "../planner/weights.js";
+
+function targetDefenseSlug(action) {
+  return action?.saveProfile?.stat ?? actionSkillDcSlug(action);
+}
+
+function attackTargetAc(context, action, target) {
+  const resolution = normalizedActionFacts(action).resolution;
+  // Skill attacks use their own defense DC, and save effects do not roll against AC.
+  if (!resolution.attack || resolution.skill || resolution.saveStat || !canUseTargetDefenses(context)) return null;
+  const rawAc = target?.ac ?? target?.actor?.document?.system?.attributes?.ac?.value;
+  if (rawAc === null || rawAc === undefined || rawAc === "") return null;
+  const ac = Number(rawAc);
+  return Number.isFinite(ac) && ac > 0 ? ac : null;
+}
+
+// Allies in melee with this enemy (their own reach), on the real grid when there is one.
+function alliesEngaging(context, target) {
+  if (!target) return 0;
+  const metrics = globalThis.canvas?.grid ? movementGridMetrics() : null;
+  return contextAllies(context).filter((ally) => {
+    if (Number(ally?.hpPercent) <= 0) return false;
+    return metrics ? allyThreatensTarget(ally, target, metrics) : false;
+  }).length;
+}
+
+// Score credit for attacking an enemy allies are already fighting: target ranking alone can't
+// separate two move-and-Strike composites that each name their own target.
+export function focusFireBonus(context, target) {
+  return Math.min(2, alliesEngaging(context, target)) * W.focusFirePerAlly;
+}
+
+// Each term of an attack's target value, by name (the target ranking sums them; dev tools show them).
+export function offensiveTargetParts(context, action, role, target, { ignoreRange = false } = {}) {
+  if (!target) return null;
+  if (!ignoreRange && (action?.targetingProfile?.maxRange || action?.range?.max || action?.range?.increment) && !inRange(action, target)) return null;
+  const parts = {};
+  const pressure = battlefieldPressure(context);
+  if (pressure.meleeThreatKeys.has(entityKey(target))) parts.meleeThreat = W.meleeThreatTargetValue;
+  if ((role === "grab" || action?.targetingProfile?.reach) && !inRange(action, target)) parts.outOfReach = -20;
+  const defenseSlug = targetDefenseSlug(action);
+  if (defenseSlug && canUseTargetSave(context, target, defenseSlug)) {
+    const dc = targetDc(target, defenseSlug);
+    if (Number.isFinite(dc)) parts.defense = 30 - dc;
+  }
+  const ac = attackTargetAc(context, action, target);
+  // A substantial hit-chance disadvantage must outweigh proximity/offense aggro cues.
+  // Keep tactical bonuses useful for close defenses rather than forcing lowest AC every time.
+  if (ac !== null) parts.ac = (30 - ac) * 4;
+  const appliedConditions = [
+    action?.activityProfile?.appliesCondition,
+    ...(Array.isArray(action?.activityProfile?.appliesConditions) ? action.activityProfile.appliesConditions : []),
+  ].filter(Boolean);
+  if (appliedConditions.some((condition) => hasCondition(target, condition))) parts.alreadyApplied = -12;
+  const adjustment = damageAdjustment(context, action, target);
+  if (adjustment?.scoreDelta) parts.damageAdjustment = adjustment.scoreDelta;
+  parts.aggro = aggroTargetValue(context, action, role, target);
+  // Focus fire: an enemy your allies are already fighting drops sooner and keeps their flanks.
+  parts.focusFire = Math.min(2, alliesEngaging(context, target)) * W.focusFirePerAlly;
+  // Finish the wounded: a dropped enemy loses its whole next turn, which beats spreading damage.
+  const hp = hpPercent(target);
+  parts.wounded = (1 - hp) * W.woundedTargetValue + (hp > 0 && hp < 0.3 ? W.nearlyDownTargetBonus : 0);
+  parts.killShot = killShotValue(action, target);
+  return parts;
+}
+
+// How much worse this attack's target is than the best enemy to attack (0 for the best, else
+// negative), aggro aside (scoring counts it on its own). Candidates that bring their own target
+// (Stride -> Strike, Stride to Flank, widened variants) were compared without it, so route cost
+// alone picked between a near full-HP foe and a wounded one a square further.
+// Every scoreCandidate (and each nested one) asks for the same enemies' values: compute them once
+// per context, action, role and enemy.
+const choiceValueCache = new WeakMap();
+function choiceValue(context, action, role, target) {
+  let byContext = context && typeof context === "object" ? choiceValueCache.get(context) : null;
+  if (context && typeof context === "object" && !byContext) choiceValueCache.set(context, byContext = new Map());
+  const key = byContext && action && typeof action === "object"
+    ? `${action.id ?? action.slug ?? action.name}|${action.actionCost ?? ""}|${action.castRank ?? action.rank ?? ""}|${role}|${entityKey(target) ?? target?.id ?? target?.name}`
+    : null;
+  if (key && byContext.has(key)) return byContext.get(key);
+  const parts = offensiveTargetParts(context, action, role, target, { ignoreRange: true });
+  const value = parts
+    ? Object.entries(parts).reduce((sum, [name, part]) => name === "aggro" ? sum : sum + (Number(part) || 0), 0)
+    : null;
+  if (key) byContext.set(key, value);
+  return value;
+}
+
+export function targetChoiceGap(context, action, role, target) {
+  if (!target || (target.type && target.type !== "enemy") || isAreaAction(action)) return 0;
+  const attack = action?.source === "strike" || action?.attackTrait === true || action?.activityProfile?.includesStrike === true;
+  if (!attack && !isOffensiveRole(role)) return 0;
+  const enemies = attackableEnemies(context);
+  const key = entityKey(target) ?? target.id ?? target.name;
+  const own = enemies.find((enemy) => enemy === target || (entityKey(enemy) ?? enemy.id ?? enemy.name) === key || (target.id && enemy.id === target.id));
+  if (!own || enemies.length < 2) return 0;
+  const ownValue = choiceValue(context, action, role, own);
+  if (ownValue === null) return 0;
+  const best = Math.max(...enemies.map((enemy) => choiceValue(context, action, role, enemy)).filter((value) => value !== null));
+  return Math.min(0, ownValue - best) * W.targetChoiceWeight;
+}
+
+function offensiveTargetValue(context, action, role, target) {
+  const parts = offensiveTargetParts(context, action, role, target);
+  return parts ? Object.values(parts).reduce((sum, value) => sum + (Number(value) || 0), 0) : -Infinity;
+}
+
+// offensiveTargetValue (and the DC lookup below) were previously recomputed inside the comparator
+// itself, so a single `.toSorted()` call re-ran them roughly 2*n*log(n) times instead of n times.
+// Precompute each target's rank inputs once, then sort by the cached values.
+// A wounded foe one hit drops (or two): it loses its whole next turn. Worth more than a few points of AC.
+export function killShotValue(action, target) {
+  const left = Number(target?.hpValue);
+  if (!Number.isFinite(left) || left <= 0) return 0;
+  const damage = actionAverageDamage(action);
+  if (!(damage > 0)) return 0;
+  if (damage >= left) return 60;
+  if (damage * 2 >= left) return 24;
+  return 0;
+}
+
+function actionAverageDamage(action) {
+  for (const value of [action?.damageProfile?.average, action?.activityProfile?.averageDamage, action?.averageDamage]) {
+    const number = Number(value);
+    if (Number.isFinite(number) && number > 0) return number;
+  }
+  return 0;
+}
+
+function rankedTargetEntry(context, action, role, target) {
+  const defenseSlug = targetDefenseSlug(action);
+  const dc = action?.skill && defenseSlug && canUseTargetSave(context, target, defenseSlug)
+    ? targetDc(target, defenseSlug)
+    : null;
+  return {
+    target,
+    dc: Number.isFinite(dc) ? dc : null,
+    value: offensiveTargetValue(context, action, role, target),
+  };
+}
+
+function compareRankedEntries(left, right) {
+  if (left.dc !== null && right.dc !== null && left.dc !== right.dc) return left.dc - right.dc;
+  return right.value - left.value;
+}
+
+function sortRankedTargets(context, action, role, targets) {
+  return targets
+    .map((target) => rankedTargetEntry(context, action, role, target))
+    .toSorted(compareRankedEntries)
+    .map((entry) => entry.target);
+}
+
+export function targetRankingReasons(context, action, role, target) {
+  if (!target) return [];
+
+  const reasons = [];
+  const pressure = battlefieldPressure(context);
+  let hasOutcomeReason = false;
+
+  const ac = attackTargetAc(context, action, target);
+  if (ac !== null) {
+    reasons.push(t("ScoreReason.TargetKnownAcRank", "Known AC {ac} contributed to attack target ranking.", { ac }));
+    hasOutcomeReason = true;
+  }
+  const engaged = alliesEngaging(context, target);
+  if (engaged > 0) {
+    reasons.push(engaged === 1
+      ? t("ScoreReason.FocusFireOne", "An ally is already fighting {target}.", { target: target.name })
+      : t("ScoreReason.FocusFireMany", "{count} allies are already fighting {target}.", { count: engaged, target: target.name }));
+  }
+
+  const defenseSlug = targetDefenseSlug(action);
+  if (defenseSlug && canUseTargetSave(context, target, defenseSlug)) {
+    const dc = targetDc(target, defenseSlug);
+    if (Number.isFinite(dc)) {
+      const check = action?.skill ? skillCheckScore(context?.profile ?? context?.actor?.profile ?? {}, target, action) : null;
+      const approximate = defenseSlug === "perception"
+        ? Boolean(target?.intelPerceptionBand)
+        : Boolean(target?.intelSaveBands?.[defenseSlug]);
+      if (Number.isFinite(check?.chance)) {
+        reasons.push(t(
+          approximate ? "ScoreReason.TargetBestKnownSuccessEstimate" : "ScoreReason.TargetBestKnownSuccessChance",
+          approximate
+            ? "Best known success estimate: {chance}% against {defense}."
+            : "Best known success chance: {chance}% against {defense}.",
+          { chance: Math.round(check.chance * 100), defense: targetDcLabel(target, defenseSlug, dc) },
+        ));
+      } else {
+        reasons.push(t(
+          "ScoreReason.TargetKnownSaveRank",
+          "Known {defense} contributed to this ranking.",
+          { defense: targetDcLabel(target, defenseSlug, dc) },
+        ));
+      }
+      hasOutcomeReason = true;
+    }
+  }
+
+  const adjustment = damageAdjustment(context, action, target);
+  if (adjustment?.positiveReasons?.length) reasons.push(...adjustment.positiveReasons);
+
+  if (!hasOutcomeReason && pressure.meleeThreatKeys.has(entityKey(target))) {
+    reasons.push(t(
+      "ScoreReason.TargetMeleeThreat",
+      "{target} is an immediate melee threat, increasing tactical priority.",
+      { target: target.name },
+    ));
+  }
+
+  const aggro = aggroProfile(context, target);
+  if (!hasOutcomeReason && aggro?.gmOnly && aggro?.score > 0 && aggro.reasons.length) {
+    aggro.reasons.forEach((reason, index) => {
+      if (aggro.roles[index] === "immediate-threat" && pressure.meleeThreatKeys.has(entityKey(target))) return;
+      reasons.push(reason);
+    });
+  }
+
+  const requiredTraits = [
+    ...(Array.isArray(action?.targetingProfile?.requiresAnyTrait)
+      ? action.targetingProfile.requiresAnyTrait
+      : []),
+    ...(Array.isArray(action?.targetingProfile?.requiresAllTraits)
+      ? action.targetingProfile.requiresAllTraits
+      : []),
+  ].map(slugText).filter(Boolean);
+  if (requiredTraits.length) {
+    const knownTraits = targetTraitSlugs(context, target);
+    const matches = requiredTraits.filter((trait) => knownTraits.has(trait));
+    if (matches.length) {
+      reasons.push(t(
+        "ScoreReason.TargetKnownTraitMatch",
+        "Known {traits} traits match this action.",
+        { traits: matches.join(", ") },
+      ));
+    }
+  }
+
+  const uniqueReasons = [...new Set(reasons)];
+  if (uniqueReasons.length) return uniqueReasons;
+  return [context?.isGM === true
+    ? t(
+      "ScoreReason.TargetNoKnownIntelAdvantageGM",
+      "Selected from valid targets; no known defense or trait changes this ranking.",
+    )
+    : t(
+      "ScoreReason.TargetNoRevealedIntelAdvantage",
+      "Selected from valid targets; no revealed Recall Knowledge fact changes this ranking.",
+    )];
+}
+
+function targetMatchesTraitRequirements(context, action, target) {
+  const profile = action?.targetingProfile ?? {};
+  const traits = targetTraitSlugs(context, target);
+
+  const requiresAny = Array.isArray(profile.requiresAnyTrait)
+    ? profile.requiresAnyTrait.map(slugText).filter(Boolean)
+    : [];
+  if (requiresAny.length && !requiresAny.some((trait) => traits.has(trait))) return false;
+
+  const requiresAll = Array.isArray(profile.requiresAllTraits)
+    ? profile.requiresAllTraits.map(slugText).filter(Boolean)
+    : [];
+  if (requiresAll.length && !requiresAll.every((trait) => traits.has(trait))) return false;
+
+  if (profile.requiresLiving === true && ["undead", "construct", "object"].some((trait) => traits.has(trait))) {
+    return false;
+  }
+
+  return true;
+}
+
+const SIZE_ORDER = ["tiny", "sm", "small", "med", "medium", "lg", "large", "huge", "grg", "gargantuan"];
+function sizeRank(size) {
+  const index = SIZE_ORDER.indexOf(String(size ?? "").toLowerCase());
+  return index < 0 ? null : [0, 1, 1, 2, 2, 3, 3, 4, 5, 5][index];
+}
+
+// Swallow Whole and the like: only creatures of the listed size or smaller. Unknown size passes.
+function targetFitsSize(action, target) {
+  const max = sizeRank(action?.activityProfile?.maxTargetSize);
+  if (max === null) return true;
+  const actor = target?.token?.actor ?? target?.token?.document?.actor ?? target?.actor?.document ?? null;
+  const size = sizeRank(target?.size ?? actor?.system?.traits?.size?.value);
+  return size === null || size <= max;
+}
+
+// "A Strike against a creature adjacent to one of the gamekeeper's animal allies":
+// only a target an animal ally is next to (in melee with) qualifies.
+function animalAllyRequirementMet(context, action, target) {
+  const text = String(action?.description ?? action?.item?.system?.description?.value ?? "").replace(/<[^>]+>/g, " ");
+  if (!/\badjacent to (?:one of )?(?:the |its |your |[\w-]+(?:'s|’s) )?animal (?:all(?:y|ies)|companions?)\b/i.test(text)) return true;
+  const metrics = globalThis.canvas?.grid ? movementGridMetrics() : null;
+  return contextAllies(context).some((ally) => Number(ally?.hpPercent) > 0
+    && targetTraitSlugs(context, ally).has("animal")
+    && (!metrics || allyThreatensTarget(ally, target, metrics)));
+}
+
+export function canAffectTarget(context, action, target) {
+  if (!targetMatchesTraitRequirements(context, action, target)) return false;
+  if (!animalAllyRequirementMet(context, action, target)) return false;
+  if (!targetFitsSize(action, target)) return false;
+  if (action?.slug === "demoralize" && hasDemoralizeImmunity(target)) return false;
+  if (targetImmuneToActionTraits(context, target, actionTraitSlugs(action))) return false;
+  // A pure damage attack against a creature immune to all of its damage does nothing.
+  if ((action?.source === "strike" || ["damage", "save-damage"].includes(action?.role))
+    && targetFullyImmuneToDamage(context, action, target)) return false;
+  const mark = action?.activityProfile?.targetMark;
+  if (mark && targetIsDefeated(target)) return false;
+  if (mark === "hunted-prey") {
+    const state = context?.profile?.combatState
+      ?? context?.actor?.profile?.combatState
+      ?? readCombatState(contextActorDocument(context));
+    if (targetHasTokenMark(target, state?.huntedPreyTokenUuids)) return false;
+  }
+  // An activity that Strikes the hunted prey: while a living prey exists, only it.
+  if (action?.activityProfile?.requiresTargetCondition === "hunted-prey") {
+    const state = context?.profile?.combatState
+      ?? context?.actor?.profile?.combatState
+      ?? readCombatState(contextActorDocument(context));
+    const uuids = state?.huntedPreyTokenUuids ?? [];
+    if (livingMarkedTarget(context, uuids, "hunted-prey")
+      && !targetHasTokenMark(target, uuids) && !targetHasMarkState(target, "hunted-prey")) return false;
+  }
+  if (mark && targetHasMarkState(target, mark)) return false;
+  // Maul: a creature someone else is grabbing isn't this creature's to maul.
+  if (action?.activityProfile?.requiresOwnGrab === true
+      && hasAnyCondition(target, ["grabbed", "restrained"])
+    && !grabbedBySelf(context, target, profileReach(context?.profile ?? context?.actor?.profile))) return false;
+  return true;
+}
+
+function actionDescriptionText(action) {
+  return String(action?.effectiveItem?.system?.description?.value ?? action?.item?.system?.description?.value ?? action?.description ?? "")
+    .replace(/<[^>]+>/g, " ");
+}
+
+// An activity that makes a melee Strike without moving first reaches
+// as far as that Strike; one whose foe must be "in your reach" (Tamper) reaches as far as you do.
+function activityReachLimit(profile, action) {
+  const activity = action?.activityProfile ?? {};
+  const includes = Array.isArray(activity.includes) ? activity.includes : [];
+  const moves = Number(activity.strideCount) > 0 || includes.includes("stride") || includes.includes("step");
+  if (moves || activity.reachAfterMove === true || action?.targetingProfile?.reachAfterMove === true) return null;
+  const text = actionDescriptionText(action);
+  const meleeStrike = activity.includesStrike === true && (activity.meleeStrike === true || /\bmelee Strikes?\b/i.test(text));
+  if (meleeStrike) {
+    const strikeReach = Number(activity.strikeReach);
+    return Number.isFinite(strikeReach) && strikeReach >= 0 ? strikeReach : profileReach(profile);
+  }
+  if (/\b(?:enemy|enemies|foe|foes|creature|creatures|target)\s+(?:with)?in your reach\b/i.test(text)) return profileReach(profile);
+  const within = text.match(/\bTargets?\s+(?:one|a|an|1)\s+(?:\w+\s+)?(?:creature|enemy|foe)\s+within\s+(\d+)\s+feet\b/i);
+  return within ? Number(within[1]) : null;
+}
+
+function targetSelectionRange(context, action) {
+  const max = maxRange(action);
+  if (Number.isFinite(max) && max !== Infinity) return max;
+  const profile = context?.profile ?? context?.actor?.profile;
+  const activityReach = activityReachLimit(profile, action);
+  if (activityReach !== null) return activityReach;
+  // Trip, Shove, Grapple...: only someone in reach, never the distant caster with the most aggro.
+  if (action?.requiresEnemyInReach === true || action?.targetingProfile?.requiresEnemyInReach === true) {
+    return Number(profile?.maneuverReach?.[action.slug]) || profileReach(profile);
+  }
+  if (action?.targetingProfile?.reach === true) return profileReach(profile);
+  return max;
+}
+
+function targetInSelectionRange(context, action, target) {
+  const max = targetSelectionRange(context, action);
+  return !Number.isFinite(max) || max === Infinity || attackReaches(action, target, max);
+}
+
+function withinChargeReach(context, action, target) {
+  const strideCount = Number(action?.activityProfile?.strideCount);
+  if (action?.activityProfile?.includesStrike !== true || !(strideCount > 0)) return false;
+  const profile = context?.profile ?? context?.actor?.profile ?? {};
+  return (target?.distance ?? Infinity) <= activityMoveReach(profile, action, strideCount);
+}
+
+function targetHasDirectLine(context, action, role, target) {
+  if (!target || isSelfCenteredAreaAction(action) || isAreaAction(action, role)) return true;
+  if (!requiresTargetableEnemy(action, role) && action?.targetingProfile?.enemy !== true) return true;
+  return canStrikeTargetFromCurrentPosition(context, action, target);
+}
+
+function targetPoolForAction(context, action, role, needsTargetableEnemy) {
+  const values = needsTargetableEnemy
+    ? attackableEnemies(context)
+    : contextEnemies(context);
+  return values.filter((target) =>
+    canAffectTarget(context, action, target)
+    && targetHasDirectLine(context, action, role, target),
+  );
+}
+
+// An approach candidate names its target by reference ({ id, name, type }); on a projected board (after
+// a Stride) the creature's own entry carries the distance reach checks need. A reference read as is is
+// infinitely far: Draconic Frenzy after a Stride looked out of reach.
+function liveTargetFor(context, reference) {
+  if (!reference?.id || Number.isFinite(Number(reference?.distance))) return reference;
+  return [...contextEnemies(context), ...contextAllies(context)].find((entity) => entity?.id === reference.id) ?? reference;
+}
+
+export function bestTargetForAction(context, action, role) {
+  const needsTargetableEnemy = requiresTargetableEnemy(action, role);
+  if (isSelfCenteredAreaAction(action)) return null;
+
+  if (action?.preferredTarget) {
+    const live = liveTargetFor(context, action.preferredTarget);
+    if (live !== action.preferredTarget) action = { ...action, preferredTarget: live };
+  }
+  if (
+    action?.preferredTarget
+    && (!needsTargetableEnemy || canAttackTarget(action.preferredTarget))
+    && canAffectTarget(context, action, action.preferredTarget)
+    && targetHasDirectLine(context, action, role, action.preferredTarget)
+  ) {
+    return action.preferredTarget;
+  }
+
+  const target = firstContextTarget(context);
+  const enemyValues = targetPoolForAction(context, action, role, needsTargetableEnemy);
+
+  if (action.source === "strike") {
+    const reachable = enemyValues.filter((enemy) => inRange(action, enemy));
+    if (reachable.length) {
+      return sortRankedTargets(context, action, role, reachable)[0];
+    }
+    return canAttackTarget(target)
+      && canAffectTarget(context, action, target)
+      && targetHasDirectLine(context, action, role, target)
+      ? target
+      : null;
+  }
+
+  if (isOffensiveRole(role) || targetDefenseSlug(action)) {
+    const reachable = enemyValues.filter((enemy) => targetInSelectionRange(context, action, enemy));
+    if (reachable.length) {
+      return sortRankedTargets(context, action, role, reachable)[0];
+    }
+    return targetInSelectionRange(context, action, target)
+      && canAttackTarget(target)
+      && canAffectTarget(context, action, target)
+      && targetHasDirectLine(context, action, role, target)
+      ? target
+      : null;
+  }
+
+  if (needsTargetableEnemy) {
+    const reachable = enemyValues.filter((enemy) => targetInSelectionRange(context, action, enemy));
+    // A charge goes for someone it can get to: the best target 100 feet away would only rule it out.
+    const chargeable = reachable.filter((enemy) => withinChargeReach(context, action, enemy));
+    return reachable.length ? sortRankedTargets(context, action, role, chargeable.length ? chargeable : reachable)[0] : null;
+  }
+
+  if (["step", "stride"].includes(action.slug)) {
+    return target ?? enemyValues[0] ?? null;
+  }
+
+  return target;
+}
+
+export function distinctTargetsFor(context, action, role) {
+  const count = Number.isFinite(action.activityProfile?.distinctStrikeCount) ? action.activityProfile.distinctStrikeCount : 2;
+  const reachable = sortRankedTargets(
+    context,
+    action,
+    role,
+    attackableEnemies(context).filter((enemy) => targetInSelectionRange(context, action, enemy)),
+  );
+
+  if (!reachable.length) return [];
+
+  // A chain that moves to a new target after each hit and stops at a miss (Sever Four Dragonfly
+  // Wings): with one foe in reach it is one Strike, never four on the same creature.
+  if (action.activityProfile?.chainUntilMiss === true) return reachable.slice(0, count);
+  const picked = [];
+  for (let i = 0; i < count; i += 1) picked.push(reachable[i % reachable.length]);
+  return picked;
+}
+
+export function attackableEnemies(context) {
+  return contextEnemies(context).filter(canAttackTarget);
+}

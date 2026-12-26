@@ -1,0 +1,415 @@
+/*!
+ * SF2e Combater
+ * 2026 https://github.com/brunocalado
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3.
+ */
+import { isUntrackedMessage } from "./untracked-uses.js";
+import { SYSTEM_ID } from "../system.js";
+import { DELAY_FLAG, MODULE_ID } from "../constants.js";
+import { combatantChangeIsTurnBookkeeping } from "./panel-refresh-gate.js";
+import { collectionValues } from "../foundry-data.js";
+import { t } from "../i18n.js";
+import { actionBudget } from "../engine/action/budget.js";
+import { currentActionTurn, resumesDelayedTurn, trackedActionContext } from "./action-tracker.js";
+import { canReachGM, requestTurnControl } from "../queries.js";
+import { awaitingFirstTurn, delayingTurn } from "../rules/reaction-block.js";
+import { reactionsBeforeFirstTurn } from "../settings.js";
+
+export const READY_FLAG = "readiedAction";
+export const READY_COST = 2;
+
+export const REACTION_FLAG = "reactionUsed";
+const queues = new Map();
+
+export function delayedTurn(combatant) {
+  return combatant?.flags?.[MODULE_ID]?.[DELAY_FLAG] ?? null;
+}
+
+export function readiedAction(combatant) {
+  return combatant?.flags?.[MODULE_ID]?.[READY_FLAG] ?? null;
+}
+
+export function reactionUsed(combatant) {
+  return Boolean(combatant?.flags?.[MODULE_ID]?.[REACTION_FLAG]);
+}
+
+// Whose reaction a chat card is (Shield Block from the sheet, or one Combater ran), or null.
+function reactionCardCombatant(message, combat) {
+  if (!combat?.started || !message || isUntrackedMessage(message)) return null;
+  const ownNote = message.flags?.[MODULE_ID]?.reactionUse === true;
+  if (!ownNote) {
+    if (message.isRoll) return null;
+    let item;
+    try { item = message.item; } catch (_error) { /* A deleted origin is not a reaction. */ }
+    if ((item?.actionCost?.type ?? item?.system?.actionType?.value) !== "reaction") return null;
+  }
+  const tokenId = message.speaker?.token ?? null;
+  const actorId = message.speaker?.actor ?? message.actor?.id ?? null;
+  return collectionValues(combat.combatants).find((entry) =>
+    (tokenId && entry.tokenId === tokenId) || (!tokenId && actorId && entry.actorId === actorId)) ?? null;
+}
+
+// A reaction posted to chat spends that creature's reaction, on or off its turn.
+export function reactionCardSpend(message, combat = globalThis.game?.combat) {
+  const combatant = reactionCardCombatant(message, combat);
+  // A delaying creature can't react, so its card spends nothing: the GM is told instead.
+  if (!combatant || reactionUsed(combatant) || delayingTurn(combatant, combat)) return null;
+  // No reaction yet before its first turn (when the GM runs it that way): nothing to spend.
+  if (awaitingFirstTurn(combatant, combat, { reactionsBeforeFirstTurn: reactionsBeforeFirstTurn() })) return null;
+  return { combat, combatant };
+}
+
+function reactionSpendChanges(round) {
+  return { [`flags.${MODULE_ID}.${REACTION_FLAG}`]: { round } };
+}
+
+export function ownsTurn(combatant, user = globalThis.game?.user) {
+  return Boolean(user?.isGM || combatant?.actor?.testUserPermission?.(user, "OWNER"));
+}
+
+export function turnIdentity(combat = globalThis.game?.combat) {
+  return { combatId: combat?.id, round: combat?.round, combatantId: combat?.combatant?.id,
+    turnKey: currentActionTurn(combat)?.key ?? null };
+}
+
+export function turnCombatantName(combatant, user = globalThis.game?.user) {
+  if (!user?.isGM && (combatant?.hidden || combatant?.visible === false
+    || (globalThis.game?.pf2e?.settings?.tokens?.nameVisibility && combatant?.playersCanSeeName === false))) {
+    return t("TurnControls.Unknown", "Unknown creature");
+  }
+  return combatant?.name ?? combatant?.actor?.name ?? t("TurnControls.Unknown", "Unknown creature");
+}
+
+export function delayTargets(combat, user = globalThis.game?.user) {
+  const index = combat?.turn ?? -1;
+  const turns = combat?.turns ?? [];
+  return [...turns.slice(index + 1), ...turns.slice(0, index)]
+    .filter((entry) => Number.isFinite(entry.initiative) && !entry.isDefeated && !delayedTurn(entry)
+      && (user?.isGM || (!entry.hidden && entry.visible !== false)))
+    .map((entry) => ({
+      id: entry.id, name: turnCombatantName(entry, user),
+      img: entry.img || entry.token?.texture?.src || entry.actor?.img || "icons/svg/mystery-man.svg",
+      initiative: entry.initiative, order: turns.indexOf(entry) + 1,
+      nextRound: turns.indexOf(entry) < index,
+    }));
+}
+
+// Fleeing and Confused forbid Delay and Ready: the blocking condition's name, or "".
+function turnBlockingCondition(combatant) {
+  const blocker = collectionValues(combatant?.actor?.itemTypes?.condition)
+    .find((item) => item.active !== false && !item.system?.expired && ["fleeing", "confused"].includes(item.slug ?? item.system?.slug));
+  return blocker ? blocker.name ?? blocker.slug ?? blocker.system?.slug : "";
+}
+
+export function delayUnavailableReason(combat) {
+  const active = combat?.combatant;
+  if (!combat?.started || !active || delayedTurn(active)) return t("TurnControls.NotCurrent", "This turn is no longer active.");
+  const blocker = turnBlockingCondition(active);
+  if (blocker) return t("TurnControls.CannotDelay", "{condition} prevents Delay.", { condition: blocker });
+  const context = trackedActionContext({ combat, combatant: active, actor: active.actor }, { combat });
+  if (!context.actionTracker) return t("TurnControls.TrackerRequired", "Wait for the turn's action tracker to initialize.");
+  if (context.actionTracker.entries.length || context.actionsSpent.total > 0) {
+    return t("TurnControls.DelayAtStart", "Delay is available at turn start, before spending actions.");
+  }
+  return "";
+}
+
+// Ready (Player Core): 2 actions, concentrate, then the turn ends. Fleeing and
+// Confused forbid it, as they do Delay.
+export function readyUnavailableReason(combat) {
+  const active = combat?.combatant;
+  if (!combat?.started || !active || delayedTurn(active)) return t("TurnControls.NotCurrent", "This turn is no longer active.");
+  const blocker = turnBlockingCondition(active);
+  if (blocker) return t("TurnControls.CannotReady", "{condition} prevents Ready.", { condition: blocker });
+  const context = trackedActionContext({ combat, combatant: active, actor: active.actor }, { combat });
+  if (!context.actionTracker) return t("TurnControls.TrackerRequired", "Wait for the turn's action tracker to initialize.");
+  if (actionBudget(context).normalActions < READY_COST) {
+    return t("TurnControls.ReadyNeedsActions", "Ready needs 2 actions remaining.");
+  }
+  return "";
+}
+
+// Attacks already made this turn. A readied attack keeps the MAP it had when readied.
+export function attacksThisTurn(combat) {
+  const active = combat?.combatant;
+  const context = trackedActionContext({ combat, combatant: active, actor: active?.actor }, { combat });
+  return (context?.actionTracker?.entries ?? []).filter((entry) => entry.slug === "strike").length;
+}
+
+const READY_MOVEMENT_SLUGS = new Set(["stride", "step"]);
+
+function readyMovement(value) {
+  if (!value || typeof value !== "object" || !READY_MOVEMENT_SLUGS.has(value.slug)) return null;
+  const x = Number(value.destination?.x);
+  const y = Number(value.destination?.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const elevation = Number(value.destination?.elevation);
+  let movementPlan = null;
+  try {
+    movementPlan = value.movementPlan ? JSON.parse(JSON.stringify(value.movementPlan)) : null;
+  } catch (_error) {
+    movementPlan = null;
+  }
+  return { slug: value.slug, destination: { x, y, ...(Number.isFinite(elevation) ? { elevation } : {}) }, movementPlan };
+}
+
+function readyPayload(request) {
+  const text = (value, max) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const label = text(request.label, 80);
+  if (!label) throw Error(t("TurnControls.ReadyIncomplete", "Choose an action to ready."));
+  const mapIndex = Math.max(0, Math.min(2, Math.trunc(Number(request.mapIndex)) || 0));
+  return {
+    label,
+    strike: text(request.strike, 80) || null,
+    skillAction: text(request.skillAction, 60) || null,
+    mapIndex,
+    movement: readyMovement(request.movement),
+  };
+}
+
+// Move a waiting creature together with anyone waiting after it. Native PF2e
+// initiative priorities resolve ties without renumbering everyone else's rolls.
+export function orderAfter(combat, moverId, afterId) {
+  const turns = combat.turns;
+  const movingIds = new Set([moverId]);
+  for (let pass = 0; pass < turns.length; pass += 1) {
+    for (const entry of turns) if (movingIds.has(delayedTurn(entry)?.afterId)) movingIds.add(entry.id);
+  }
+  if (movingIds.has(afterId)) throw Error(t("TurnControls.InvalidTarget", "Choose another creature to return after."));
+  const anchor = turns.find((entry) => entry.id === afterId);
+  if (!anchor || !Number.isFinite(anchor.initiative)) throw Error(t("TurnControls.InvalidTarget", "Choose another creature to return after."));
+  const block = [turns.find((entry) => entry.id === moverId), ...turns.filter((entry) => entry.id !== moverId && movingIds.has(entry.id))].filter(Boolean);
+  const ordered = turns.filter((entry) => !movingIds.has(entry.id));
+  ordered.splice(ordered.indexOf(anchor) + 1, 0, ...block);
+  if (ordered.every((entry, index) => entry.id === turns[index].id)) return { ordered, updates: [], movingIds };
+  const tied = ordered.filter((entry) => movingIds.has(entry.id) || entry.initiative === anchor.initiative);
+  const updates = tied.map((entry, priority) => ({
+    _id: entry.id, initiative: anchor.initiative,
+    flags: { [SYSTEM_ID]: { overridePriority: { [anchor.initiative]: priority } } },
+  }));
+  return { ordered, updates, movingIds };
+}
+
+async function moveAndAdvance(combat, mover, afterId, nextId, round, delay = null) {
+  // An open-ended Delay keeps its slot until the creature picks where to jump in.
+  const { ordered, updates } = afterId ? orderAfter(combat, mover.id, afterId) : { ordered: [...combat.turns], updates: [] };
+  if (delay) {
+    let update = updates.find((entry) => entry._id === mover.id);
+    if (!update) updates.push(update = { _id: mover.id, flags: {} });
+    update.flags[MODULE_ID] = { [DELAY_FLAG]: delay };
+  }
+  const turn = ordered.findIndex((entry) => entry.id === nextId);
+  if (turn < 0) throw Error(t("TurnControls.NotCurrent", "This turn is no longer active."));
+  // A single update avoids a transient current combatant while initiative is sorted.
+  await combat.update({ ...(updates.length ? { combatants: updates } : {}), round, turn }, {
+    diff: false, direction: 1, combaterNextCombatantId: nextId,
+    worldTime: { delta: combat.getTimeDelta?.(combat.round, combat.turn, round, round > combat.round ? 0 : combat.turn + 1) ?? 0 },
+  });
+}
+
+async function performTurnControl(request, user) {
+  const combat = globalThis.game?.combats?.get?.(request.combatId) ?? globalThis.game?.combat;
+  const activeGM = globalThis.game?.users?.activeGM;
+  if (!globalThis.game?.user?.isGM || (activeGM && activeGM.id !== globalThis.game.user.id)
+    || !user?.active || !combat?.started || combat.id !== request.combatId) {
+    throw Error(t("TurnControls.Unavailable", "An active GM is required for turn controls."));
+  }
+  if (request.action === "ready-move") {
+    const holder = combat.combatants.get(request.readiedId);
+    const ready = readiedAction(holder);
+    if (!ready?.movement) throw Error(t("TurnControls.NotReadied", "This creature has no readied action."));
+    if (!ownsTurn(holder, user)) throw Error(t("TurnControls.NotOwner", "You can only control your own turn."));
+    const movement = readyMovement({ ...request.movement, slug: ready.movement.slug });
+    if (!movement) throw Error(t("TurnControls.ReadyMoveInvalid", "Choose a destination on the canvas."));
+    // Replace the route outright: a document update would merge into the old plan's keys.
+    await holder.update({ [`flags.${MODULE_ID}.${READY_FLAG}.movement`]: new foundry.data.operators.ForcedDeletion() }, { turnEvents: false });
+    await holder.update({ [`flags.${MODULE_ID}.${READY_FLAG}.movement`]: movement }, { turnEvents: false });
+    return true;
+  }
+  if (request.action === "ready-clear") {
+    const holder = combat.combatants.get(request.readiedId);
+    const ready = readiedAction(holder);
+    if (!ready) throw Error(t("TurnControls.NotReadied", "This creature has no readied action."));
+    if (!ownsTurn(holder, user)) throw Error(t("TurnControls.NotOwner", "You can only control your own turn."));
+    // Using a readied action is a reaction; discarding it spends nothing, so it's fine with none left.
+    if (request.used === true && reactionUsed(holder)) throw Error(t("TurnControls.ReactionSpent", "Reaction already spent"));
+    const spent = request.used === true ? reactionSpendChanges(combat.round) : {};
+    await holder.update({ [`flags.${MODULE_ID}.${READY_FLAG}`]: new foundry.data.operators.ForcedDeletion(), ...spent }, { turnEvents: false });
+    return true;
+  }
+  if (request.action === "prepare-aid") {
+    // Prepare to Aid is spent on the creature's own turn and leaves the Aid reaction waiting, like a
+    // readied action: it shares the readied slot, so it gets the same Use button and expiry.
+    const holder = combat.combatants.get(request.readiedId);
+    if (!holder) throw Error(t("TurnControls.NotCurrent", "This turn is no longer active."));
+    if (!ownsTurn(holder, user)) throw Error(t("TurnControls.NotOwner", "You can only control your own turn."));
+    const text = (value, max) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+    const aid = { allyUuid: text(request.allyUuid, 200), allyName: text(request.allyName, 80) };
+    const label = t("Action.PrepareToAid", "Prepare to Aid");
+    await holder.update({ [`flags.${MODULE_ID}.${READY_FLAG}`]: { label, aid, round: combat.round } }, { turnEvents: false });
+    return true;
+  }
+  if (request.action === "reaction") {
+    const holder = combat.combatants.get(request.reactionId);
+    if (!holder) throw Error(t("TurnControls.NotCurrent", "This turn is no longer active."));
+    if (!ownsTurn(holder, user)) throw Error(t("TurnControls.NotOwner", "You can only control your own turn."));
+    // Players spend their reaction; the next turn, or the GM, gives it back. Foundry still lets a player
+    // clear the flag on their own combatant, which no check here can stop.
+    if (request.used !== true && !user.isGM) throw Error(t("TurnControls.ReactionGmOnly", "Only the GM can give a reaction back."));
+    if (request.used === true) {
+      if (reactionUsed(holder)) return true;
+      await holder.update(reactionSpendChanges(combat.round), { turnEvents: false });
+    } else if (reactionUsed(holder)) {
+      await holder.update({ [`flags.${MODULE_ID}.${REACTION_FLAG}`]: new foundry.data.operators.ForcedDeletion() }, { turnEvents: false });
+    }
+    return true;
+  }
+  const expected = turnIdentity(combat);
+  if (expected.round !== request.round || expected.combatantId !== request.combatantId || expected.turnKey !== request.turnKey) {
+    throw Error(t("TurnControls.NotCurrent", "This turn is no longer active."));
+  }
+  const active = combat.combatant;
+  if (request.action === "rejoin") {
+    // Delay (Player Core): return at the end of any other creature's turn. The
+    // waiting creature queues behind the current turn, which then ends normally.
+    const mover = combat.turns.find((entry) => entry.id === request.delayedId && delayedTurn(entry));
+    if (!mover || mover.id === active.id) throw Error(t("TurnControls.NotDelayed", "This creature is no longer delaying."));
+    if (!ownsTurn(mover, user)) throw Error(t("TurnControls.NotOwner", "You can only control your own turn."));
+    const { ordered, updates } = orderAfter(combat, mover.id, active.id);
+    let update = updates.find((entry) => entry._id === mover.id);
+    if (!update) updates.push(update = { _id: mover.id, flags: {} });
+    update.flags[MODULE_ID] = { [DELAY_FLAG]: { ...delayedTurn(mover), afterId: active.id } };
+    await combat.update({ combatants: updates, turn: ordered.findIndex((entry) => entry.id === active.id) }, {
+      turnEvents: false, diff: false, combaterNextCombatantId: active.id,
+    });
+    return true;
+  }
+  if (!ownsTurn(active, user)) throw Error(t("TurnControls.NotOwner", "You can only control your own turn."));
+  if (request.action === "end") {
+    await combat.nextTurn();
+    return true;
+  }
+  if (request.action === "ready") {
+    const reason = readyUnavailableReason(combat);
+    if (reason) throw Error(reason);
+    const readied = { ...readyPayload(request), round: combat.round, turnKey: expected.turnKey };
+    await active.update({ [`flags.${MODULE_ID}.${READY_FLAG}`]: readied }, { turnEvents: false });
+    await combat.nextTurn();
+    return true;
+  }
+  if (request.action !== "delay") throw Error(t("TurnControls.InvalidRequest", "Unknown turn control."));
+  const reason = delayUnavailableReason(combat);
+  if (reason) throw Error(reason);
+  const afterId = request.afterId || null;
+  if (afterId && !delayTargets(combat, user).some((target) => target.id === afterId)) {
+    throw Error(t("TurnControls.InvalidTarget", "Choose another creature to return after."));
+  }
+  const index = combat.turns.indexOf(active);
+  const next = [...combat.turns.slice(index + 1), ...combat.turns.slice(0, index)]
+    .find((entry) => !delayedTurn(entry) && (!combat.settings?.skipDefeated || !entry.isDefeated));
+  if (!next) throw Error(t("TurnControls.NoNext", "No other creature can take a turn."));
+  const tracked = trackedActionContext({ combat, combatant: active, actor: active.actor }, { combat });
+  const delay = {
+    afterId, round: combat.round, originalInitiative: active.initiative,
+    originalPreviousId: combat.turns[(index + combat.turns.length - 1) % combat.turns.length]?.id,
+    pool: tracked.actionTracker.pool, quickenedAllowed: tracked.quickenedAllowed,
+  };
+  const nextRound = combat.round + Number(combat.turns.indexOf(next) < index);
+  await moveAndAdvance(combat, active, afterId, next.id, nextRound, delay);
+  return true;
+}
+
+// The active GM runs turn controls; anyone else asks them to.
+export function sendTurnControlRequest(request) {
+  const user = globalThis.game?.user;
+  const activeGM = globalThis.game?.users?.activeGM;
+  return user?.isGM && (!activeGM || activeGM.id === user.id)
+    ? handleTurnControl(request, { user })
+    : requestTurnControl(request);
+}
+
+// `user` is the sender the server names; never accept an actor/user identity
+// from the request as permission to mutate the encounter. Serialize double-clicks.
+export function handleTurnControl(request = {}, { user } = {}) {
+  const key = request.combatId;
+  const run = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(() => performTurnControl(request, user));
+  queues.set(key, run);
+  return run.finally(() => { if (queues.get(key) === run) queues.delete(key); });
+}
+
+// A player's own End turn (Foundry's tracker, PF2e's, or another module's) can't carry the
+// bookkeeping a turn change needs, and Foundry rejects any extra data from a player. With a GM
+// online, run it there instead: cancel the player's update and ask the GM to end the turn.
+function forwardPlayerTurnChange(combat, changed) {
+  const round = Object.hasOwn(changed, "round") ? Number(changed.round) : combat.round;
+  const turn = Object.hasOwn(changed, "turn") ? Number(changed.turn) : combat.turn;
+  const advancing = round > combat.round || (round === combat.round && turn > combat.turn);
+  if (!advancing || !canReachGM()) return undefined;
+  requestTurnControl({ ...turnIdentity(combat), action: "end" })
+    .catch((error) => globalThis.ui?.notifications?.warn?.(error?.message ?? String(error)));
+  return false;
+}
+
+export function registerTurnControlHooks(refresh) {
+  // Runs after the tracker hook, replacing only a resumed turn's pool. The PF2e
+  // round markers prevent a delayed turn crossing a round boundary from running
+  // its start/end effects a second time.
+  Hooks.on("preUpdateCombat", (combat, changed, options = {}) => {
+    if (options.turnEvents === false || !("turn" in changed || "round" in changed)) return undefined;
+    if (globalThis.game?.user?.isGM !== true) return forwardPlayerTurnChange(combat, changed);
+    const next = combat.combatants.get(options.combaterNextCombatantId)
+      ?? combat.turns[changed.turn ?? combat.turn];
+    const delay = delayedTurn(next);
+    const round = changed.round ?? combat.round;
+    if (!delay) return;
+    if (resumesDelayedTurn(delay, round)) {
+      const snapshot = changed[`flags.${MODULE_ID}.actionTurn`];
+      if (snapshot) Object.assign(snapshot, { pool: delay.pool, quickenedAllowed: delay.quickenedAllowed, stunnedPaid: true });
+      const updates = changed.combatants ??= [];
+      let update = updates.find((entry) => entry._id === next.id);
+      if (!update) updates.push(update = { _id: next.id });
+      update.flags ??= {};
+      const scope = SYSTEM_ID;
+      update.flags[scope] = { ...update.flags[scope], roundOfLastTurn: round, roundOfLastTurnEnd: round };
+    }
+  });
+  Hooks.on("updateCombat", (combat, changed, options = {}) => {
+    refresh("turn-controls");
+    if (options.turnEvents === false || !globalThis.game?.user?.isActiveGM) return;
+    const active = combat.combatant;
+    const changes = {};
+    if (delayedTurn(active)) changes[`flags.${MODULE_ID}.${DELAY_FLAG}`] = new foundry.data.operators.ForcedDeletion();
+    // A readied action lasts until the start of its owner's next turn.
+    if (("turn" in changed || "round" in changed) && readiedAction(active)) changes[`flags.${MODULE_ID}.${READY_FLAG}`] = new foundry.data.operators.ForcedDeletion();
+    // A creature regains its reaction at the start of its turn.
+    if (("turn" in changed || "round" in changed) && reactionUsed(active)) changes[`flags.${MODULE_ID}.${REACTION_FLAG}`] = new foundry.data.operators.ForcedDeletion();
+    if (!Object.keys(changes).length) return;
+    active.update(changes, { turnEvents: false })
+      .catch((error) => console.warn(`${MODULE_ID} | Turn flag cleanup failed`, error));
+  });
+  Hooks.on("updateCombatant", (_combatant, changed) => {
+    if (!combatantChangeIsTurnBookkeeping(changed)) refresh("turn-controls");
+  });
+  // Only the client that posted the reaction asks; the GM applies it like the tracker's glyph.
+  Hooks.on("createChatMessage", (message, _options, userId) => {
+    const user = globalThis.game?.user;
+    if (user?.isActiveGM) {
+      const combat = globalThis.game.combat;
+      const combatant = reactionCardCombatant(message, combat);
+      if (delayingTurn(combatant, combat)) {
+        globalThis.ui?.notifications?.warn?.(t("Reactions.ListDelaying", "{name} is delaying and cannot use reactions.", { name: turnCombatantName(combatant, user) }));
+      }
+    }
+    if (userId !== user?.id) return;
+    const spend = reactionCardSpend(message);
+    if (!spend) return;
+    const request = { ...turnIdentity(spend.combat), action: "reaction", reactionId: spend.combatant.id, used: true };
+    const activeGM = globalThis.game?.users?.activeGM;
+    const sent = user.isGM && (!activeGM || activeGM.id === user.id)
+      ? handleTurnControl(request, { user })
+      : requestTurnControl(request);
+    Promise.resolve(sent).catch((error) => console.warn(`${MODULE_ID} | Reaction tracking failed`, error));
+  });
+}

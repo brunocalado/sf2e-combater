@@ -1,0 +1,1948 @@
+/*!
+ * SF2e Combater
+ * 2026 https://github.com/brunocalado
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3.
+ */
+
+/* Colours, fonts, radii and shadows are the shared tokens of SF2e Toolkit, and components are its
+   .sf-* classes: both reach a root that carries sf2e-toolkit beside this module's own class. This
+   file is layout, and what only Combater has.
+
+   - An action's cost has no colour. Amber and red already mean a conflict and harm here, so a
+     coloured cost read as a warning. The system's action glyph is what an SF2e player reads anyway.
+   - An outcome is an .sf-state chip, told by its icon and label. The system's colours for degrees of
+     success are tuned for parchment and are hard to read on a dark surface.
+   - What is added to the combat tracker, to core's settings or to a message the system created uses
+     core's variables: the tokens do not reach there, and that UI keeps its own look.
+   - It is one file on purpose. Splitting it moves every line, which would hide any other change made
+     with it; that is work of its own. */
+
+/* The window's depth is a box-shadow, never a `filter` on its root. A filter made the browser
+   re-composite the whole layer over Foundry's continuously rendering canvas every frame, which
+   lagged the canvas the whole time the window was open. */
+.sf2e-combater.combater-panel {
+  min-width: 360px;
+  max-width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  color: var(--text-1);
+}
+
+/* Dark whatever the user's theme: the tokens are fixed, and a light skin would be a redesign. So every
+   window and dialog here carries core's "themed theme-dark" classes, which keep its headings and plain
+   buttons light. Recoloring those one by one would miss the next one added. */
+.sf2e-combater .window-content { padding: 0; }
+
+.sf2e-combater.combater-panel .window-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 120px);
+  min-height: 0;
+  /* ApplicationV2 windows using height:auto do not always give this flex column a
+     definite block size. Keep the plan's inner scrollbar when they do, but let
+     the viewport-capped window content scroll as the reliable fallback. */
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* The window draws the frame and its shadow; the minimal bar, which hides the window, draws its own. */
+.sf2e-combater .combater-shell {
+  container: combater-shell / inline-size;
+  overflow: hidden;
+  background: var(--bg-app);
+  box-shadow: none;
+}
+
+.sf2e-combater.combater-panel .combater-shell {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  max-height: inherit;
+  min-height: 0;
+}
+
+.sf2e-combater.combater-panel .combater-compact { flex-shrink: 0; }
+
+/* Plan column: the panel below the header is just the plan (draft + sustained +
+   uncounted), stacked and auto-height — no browser, so no dead space. */
+.sf2e-combater .combater-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 10px 10px;
+  min-width: 0;
+}
+
+.sf2e-combater.combater-panel .combater-plan {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.sf2e-combater .combater-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+  padding: 11px 10px 10px;
+  cursor: move;
+}
+
+/* ---- Header: who, the turn, the turn order ---- */
+.sf2e-combater .combater-top-row {
+  grid-area: identity;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sf2e-combater .combater-identity {
+  display: grid;
+  grid-area: identity;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+
+.sf2e-combater .combater-top-row > .combater-identity { flex: 1 1 120px; }
+
+.sf2e-combater .combater-portrait {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  object-position: center center;
+  background: var(--bg-raised);
+}
+
+.sf2e-combater .combater-headline { min-width: 0; }
+
+.sf2e-combater .combater-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 19px;
+}
+
+.sf2e-combater .combater-name-row h2 {
+  overflow: hidden;
+  margin: 0;
+  color: var(--text-1);
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf2e-combater .combater-meta-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.sf2e-combater .combater-header-badges {
+  display: inline-flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+}
+
+.sf2e-combater .combater-action-count { display: block; overflow: hidden; max-width: 100%; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.sf2e-combater .combater-player-plan-badge { flex: 0 0 auto; }
+.sf2e-combater .combater-reaction-used { height: 22px; font-size: 12px; }
+
+/* ---- The plan: one row per step ---- */
+.sf2e-combater .combater-plan-strip {
+  grid-area: plan;
+  min-width: 0;
+  margin-top: 1px;
+  border-top: 1px solid var(--border-divider);
+  padding-top: 8px;
+}
+
+.sf2e-combater .combater-sequence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: stretch;
+  margin-top: 0;
+  min-width: 0;
+}
+
+.sf2e-combater .combater-plan-strip .combater-sequence {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sf2e-combater .combater-plan-strip > .combater-sequence > .combater-chip { flex: 1 1 190px; }
+
+/* The row is the bordered container, so its border and the edge that tells its state wrap the step
+   and its tool buttons as one unit. */
+.sf2e-combater .combater-plan-strip .combater-header-step {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 3px 6px;
+  background: var(--bg-panel);
+}
+
+.sf2e-combater .combater-plan-strip .combater-header-step:hover { border-color: var(--border-strong); }
+
+/* A step's state is an edge on the row. A step that has run takes none: it only recedes, to one line. */
+.sf2e-combater .combater-header-step.has-warning { box-shadow: inset 3px 0 0 var(--warning); }
+.sf2e-combater .combater-header-step.status-failed { box-shadow: inset 3px 0 0 var(--danger); }
+/* The current step wins over a readiness warning on the same row. */
+.sf2e-combater .combater-header-step.is-current { box-shadow: inset 3px 0 0 var(--accent); }
+.sf2e-combater .combater-plan-strip .combater-header-step.status-done { padding-top: 2px; padding-bottom: 2px; box-shadow: none; }
+.sf2e-combater .combater-plan-strip .combater-header-step.status-done :is(.combater-step-details, .combater-step-why, .combater-chip-cost, .combater-exec-badge.is-done) { display: none; }
+
+/* Steps of one activity */
+.sf2e-combater .combater-step-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px;
+}
+
+.sf2e-combater .combater-step-group-header { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
+.sf2e-combater .combater-step-group-name { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; }
+
+.sf2e-combater :is(.combater-step-group-children, .combater-minion-action-list) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-left: 16px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-strong);
+}
+.sf2e-combater .combater-minion-action-list { flex: 1 1 100%; }
+.sf2e-combater .combater-minion-action-chip { min-width: 0; }
+
+.sf2e-combater :is(.combater-header-step, .combater-step-group, .combater-uncounted-row).is-dragging,
+.sf2e-combater .combater-action-row.is-dragging { opacity: 0.4; }
+
+.sf2e-combater :is(.combater-header-step, .combater-step-group, .combater-uncounted-row, .combater-action-row).drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+/* A step's number is a diamond, as its actions are in the tracker. */
+.sf2e-combater .combater-step-number { position: relative; display: grid; flex: 0 0 auto; align-self: center; place-items: center; width: 22px; height: 22px; }
+.sf2e-combater .combater-step-number::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid var(--text-4);
+  border-radius: 2px;
+  background: var(--bg-raised);
+  transform: rotate(45deg);
+}
+.sf2e-combater .combater-step-number > span { position: relative; color: var(--text-1); font-family: var(--font-data); font-size: 12px; font-weight: 500; line-height: 1; }
+.sf2e-combater .is-current > .combater-chip > .combater-step-number::before { border-color: var(--accent); }
+.sf2e-combater .status-done > .combater-chip > .combater-step-number { &::before { border-color: transparent; } > span { color: var(--text-3); } }
+
+/* The system's action glyph is the cost. */
+.sf2e-combater :is(.combater-chip-cost, .combater-step-cost) { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; color: var(--text-1); }
+.sf2e-combater .combater-chip-cost { min-width: 18px; }
+.sf2e-combater .combater-step-cost { align-self: start; width: 28px; height: 28px; }
+.sf2e-combater .combater-cost-glyph { font-family: "Pathfinder2eActions", sans-serif; font-size: 18px; font-weight: normal; letter-spacing: 0; line-height: 1; }
+.sf2e-combater .combater-step-cost .combater-cost-glyph { font-size: 22px; }
+
+.sf2e-combater .combater-step-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* Vertically center single-line rows without letting content overflow a clamped button. */
+.sf2e-combater .combater-plan-strip .combater-step-main { justify-content: center; }
+
+.sf2e-combater .combater-step-headline { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.sf2e-combater .combater-step-headline .combater-chip-name { flex: 0 1 auto; }
+.sf2e-combater .combater-chip-text { display: inline-flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.sf2e-combater .combater-chip-titlerow { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.sf2e-combater :is(.combater-chip-name, .combater-chip-target) { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.sf2e-combater .combater-chip-name { font-size: 13px; font-weight: 600; }
+.sf2e-combater .status-done > .combater-chip .combater-chip-name { font-weight: 500; }
+.sf2e-combater .combater-chip-img,
+.sf2e-combater .combater-action-img { flex: 0 0 auto; width: 18px; height: 18px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); object-fit: cover; background: var(--bg-raised); }
+.sf2e-combater .combater-action-img { width: 20px; height: 20px; }
+
+/* The icons in a step's body belong to its text, not to the button. */
+.sf2e-combater .combater-chip i { color: var(--text-2); font-size: inherit; }
+.sf2e-combater .status-done > .combater-chip i { color: inherit; }
+
+.sf2e-combater .combater-step-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.sf2e-combater :is(.combater-chip-target, .combater-target, .combater-done-target) { color: var(--text-2); font-size: 12px; font-weight: 400; }
+.sf2e-combater .combater-target { display: inline-block; margin-top: 2px; }
+/* An area's cost comes last in its label, so a cut line would hide the rounds: it wraps instead. In a
+   narrow panel the column is a few letters wide, and there the tooltip has the whole label. */
+@container combater-shell (min-width: 481px) {
+  .sf2e-combater .combater-step-details > .combater-chip-target:not(:has(.combater-target-pill)) { white-space: normal; }
+}
+/* The icon carries the colour, never the words. */
+.sf2e-combater :is(.combater-chip-target, .combater-target):is(.is-warning, .is-awaiting) { display: inline-flex; gap: 4px; align-items: center; color: var(--text-1); letter-spacing: 0; white-space: normal; }
+.sf2e-combater :is(.combater-chip-target, .combater-target).is-warning > i { color: var(--warning); }
+.sf2e-combater :is(.combater-chip-target, .combater-target).is-awaiting > i,
+.sf2e-combater .combater-shell .combater-step-waiting > i { color: var(--pending); }
+.sf2e-combater .combater-step-waiting { cursor: progress; }
+
+/* What a step acts on: a crosshair and the creature's name. */
+.sf2e-combater .combater-target-pill { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0 7px 0 5px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-raised); color: var(--text-1); font-size: 12px; font-weight: 500; line-height: 16px; }
+.sf2e-combater .combater-target-pill > i { font-size: 10px; }
+.sf2e-combater .combater-target-pill.is-done { border-color: var(--border); color: var(--text-3); }
+/* Where a target's name opens what is known about it. */
+.sf2e-combater :is(.combater-chip-target, .combater-target).is-intel-target { cursor: pointer; }
+.sf2e-combater :is(.combater-chip-target, .combater-target).is-intel-target:is(:hover, :focus-visible) { color: var(--text-1); outline: none; text-decoration: underline; }
+.sf2e-combater .combater-chip-target.is-intel-target:hover .combater-target-pill { border-color: var(--text-4); }
+
+/* A fact or a trait of an action, in the panel and in the browser. */
+.sf2e-combater .combater-detail-chip {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf2e-combater .combater-detail-chip.is-range { font-variant-numeric: tabular-nums; }
+.sf2e-combater .combater-detail-chip.is-minion-plan { white-space: normal; }
+.sf2e-combater .combater-detail-chip.is-trait-overflow { cursor: help; }
+
+.sf2e-combater .combater-step-tools { display: inline-flex; flex-wrap: nowrap; gap: 4px; align-items: center; }
+.sf2e-combater .combater-step-more-tools { display: none; grid-column: 1 / -1; flex-wrap: wrap; gap: 4px; padding: 2px 0 2px 34px; }
+.sf2e-combater .combater-header-step.is-tools-open .combater-step-more-tools { display: flex; }
+.sf2e-combater .combater-chip-tool.combater-step-drag { cursor: grab; }
+
+/* Why the step is there */
+.sf2e-combater .combater-step-why { grid-column: 1 / -1; min-width: 0; margin: 1px 0 2px 34px; color: var(--text-2); font-size: 12px; line-height: 1.35; }
+.sf2e-combater .combater-step-why summary { display: inline-flex; gap: 5px; align-items: center; max-width: 100%; border-radius: var(--radius-sm); padding: 0 6px; cursor: pointer; list-style: none; }
+.sf2e-combater .combater-step-why summary::-webkit-details-marker { display: none; }
+.sf2e-combater .combater-step-why summary:hover { color: var(--text-1); }
+.sf2e-combater .combater-step-why summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.sf2e-combater .combater-step-why[open] summary { margin-bottom: 4px; }
+.sf2e-combater .combater-step-why-summary { overflow: hidden; max-width: 34ch; text-overflow: ellipsis; white-space: nowrap; }
+.sf2e-combater .combater-step-why-stars { display: inline-flex; gap: 1px; font-size: 10px; }
+.sf2e-combater .combater-step-why-stars .is-off { color: var(--text-4); }
+.sf2e-combater .combater-step-why ul { display: grid; gap: 2px; margin: 0; padding: 5px 7px 5px 18px; border-left: 1px solid var(--border-strong); }
+.sf2e-combater .combater-step-why li { overflow-wrap: anywhere; }
+
+/* What a minion does with its Command */
+.sf2e-combater .combater-minion-subturn { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 3px 6px; background: var(--bg-raised); color: var(--text-1); font-size: 12px; font-weight: 500; line-height: 1.25; }
+.sf2e-combater :is(.combater-minion-subturn-head, .combater-minion-target) { display: inline-flex; gap: 4px; align-items: center; color: var(--text-2); }
+.sf2e-combater .combater-minion-step { display: inline-flex; gap: 4px; align-items: center; max-width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 1px 5px; background: var(--bg-card); color: var(--text-1); overflow-wrap: anywhere; }
+.sf2e-combater .combater-minion-step.is-editable { cursor: pointer; }
+.sf2e-combater .combater-minion-step.is-editable:hover { border-color: var(--text-4); }
+.sf2e-combater .combater-minion-step.is-editable:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.sf2e-combater .combater-minion-step-index { min-width: 12px; color: var(--text-2); font-family: var(--font-data); font-size: 12px; font-weight: 500; text-align: center; }
+.sf2e-combater .combater-chip-cost.is-minion-child { min-width: 24px; }
+
+.sf2e-combater .combater-reason { margin: 6px 0 0; color: var(--text-2); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.sf2e-combater .combater-plan-strip .combater-reason { margin-top: 5px; font-size: 12px; line-height: 1.25; }
+
+/* The one target of every step, said once above them. */
+.sf2e-combater .combater-shared-target { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--text-2); font-size: 12px; }
+.sf2e-combater strong.combater-shared-target-name { color: var(--text-1); font-weight: 600; }
+/* Steps that can't be done any more: say so above the plan, with the two ways out. */
+.sf2e-combater .combater-stale-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; padding: 7px 10px; font-size: 13px; line-height: 1.35; }
+.sf2e-combater .combater-stale-notice > i { margin: 0; }
+.sf2e-combater .combater-stale-notice > span { flex: 1 1 140px; min-width: 0; }
+/* Empty plan: say what to do next, with both ways to start right there. */
+.sf2e-combater .combater-empty-plan { gap: 6px; width: 100%; padding: 12px 14px; font-size: 13px; }
+.sf2e-combater .combater-empty-plan strong { color: var(--text-1); font-family: var(--font-heading); font-size: 14px; font-weight: 600; }
+.sf2e-combater .combater-empty-plan-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.sf2e-combater .combater-empty-chip { padding: 5px 10px; font-size: 13px; line-height: 1.25; }
+
+/* ---- Sustained effects and actions that cost nothing, under the plan ---- */
+.sf2e-combater :is(.combater-sustained-panel, .combater-uncounted-panel) { display: grid; gap: 8px; }
+.sf2e-combater .combater-alt { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); padding: 9px; background: var(--bg-panel); }
+.sf2e-combater .combater-alt-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-width: 0; min-height: 24px; }
+.sf2e-combater .combater-alt-title { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
+.sf2e-combater .combater-alt-title strong { overflow: hidden; min-width: 0; color: var(--text-1); font-family: var(--font-heading); font-size: 14px; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.sf2e-combater .combater-alt-details { display: grid; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-divider); }
+.sf2e-combater .combater-alt-step { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+.sf2e-combater .combater-alt-step-body { flex: 1; min-width: 0; }
+.sf2e-combater .combater-alt-step h4 { min-width: 0; margin: 0; color: inherit; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.25; }
+.sf2e-combater .combater-sustained-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 7px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 5px; background: var(--bg-card); }
+/* The spell ends unless it is sustained this turn. */
+.sf2e-combater .combater-sustained-row.needs-sustain { box-shadow: inset 3px 0 0 var(--pending); }
+.sf2e-combater .combater-sustained-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf2e-combater .combater-sustained-spells .combater-target { display: inline; margin-right: 6px; overflow-wrap: anywhere; }
+.sf2e-combater .combater-uncounted-tools { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+
+/* ---- Turn status: the action tracker, delay, a readied action ---- */
+.sf2e-combater .combater-turn-status { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
+.sf2e-combater .combater-action-tracker {
+  display: flex;
+  /* Hug the glyphs: the count text is gone, so stretching only left empty space. */
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-1);
+}
+/* Whose turn it is has the accent. Any other creature's is what its next turn will bring: planned, so dashed. */
+.sf2e-combater .combater-action-tracker.is-current { border-color: var(--accent); }
+.sf2e-combater .combater-action-tracker.is-forecast { border-style: dashed; }
+
+/* The diamonds carry the number of the step that spends them. */
+.sf2e-combater .combater-tracker-pips { display: inline-flex; align-items: center; gap: 7px; }
+.sf2e-combater .combater-tracker-pips:has(.combater-pip-owner) { gap: 9px; padding-right: 6px; }
+.sf2e-combater .combater-tracker-pips.is-editable { cursor: pointer; user-select: none; }
+.sf2e-combater .combater-pip { position: relative; display: inline-grid; place-items: center; color: var(--text-1); transition: text-shadow var(--motion-fast); }
+.sf2e-combater :is(.combater-pip, .combater-tracker-reaction) .action-glyph { font-family: "Pathfinder2eActions", sans-serif; font-size: 22px; font-weight: normal; letter-spacing: 0; line-height: 1; }
+.sf2e-combater .combater-tracker-reaction .action-glyph { font-size: 20px; }
+.sf2e-combater .combater-pip-owner {
+  position: absolute;
+  right: -7px;
+  bottom: -5px;
+  min-width: 13px;
+  padding: 0 2px;
+  border-radius: 2px;
+  background: var(--bg-app);
+  color: var(--text-1);
+  font-family: var(--font-data);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+/* The extra action of Quickened carries its bolt. */
+.sf2e-combater .combater-pip-bolt { position: absolute; top: -3px; right: -4px; color: var(--text-1); font-size: 9px; }
+.sf2e-combater .combater-pip.is-spent,
+.sf2e-combater .combater-pip.is-spent .combater-pip-bolt { color: var(--text-4); }
+/* The actions the hovered step spends. */
+.sf2e-combater .combater-pip.is-lit { color: var(--accent); }
+.sf2e-combater .combater-tracker-pips.is-editable .combater-pip:hover,
+.sf2e-combater .combater-tracker-reaction.is-editable:hover { text-shadow: 0 0 6px currentColor; }
+
+.sf2e-combater .combater-tracker-reaction { position: relative; display: inline-flex; align-items: center; padding-left: 6px; border-left: 1px solid var(--border-strong); color: var(--text-1); cursor: help; }
+.sf2e-combater .combater-tracker-reaction.is-editable { cursor: pointer; user-select: none; }
+.sf2e-combater .combater-tracker-reaction:is(.is-used, .is-blocked) { color: var(--text-4); }
+/* Can't react (Paralyzed, Laughing Fit...): struck through, distinct from a spent reaction. */
+.sf2e-combater .combater-tracker-reaction.is-blocked::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: -2px;
+  top: 50%;
+  border-top: 2px solid var(--danger);
+  transform: rotate(-35deg);
+  pointer-events: none;
+}
+.sf2e-combater .combater-tracker-text { display: flex; flex-direction: column; flex: 1 1 auto; gap: 1px; min-width: 0; line-height: 1.2; }
+.sf2e-combater .combater-tracker-text small { color: var(--text-2); font-size: 12px; }
+.sf2e-combater .combater-tracker-text small > i { color: var(--warning); }
+
+/* Slowed / Stunned as the system's condition icons with a value badge: they explain the missing
+   glyphs. Gained mid-turn (applies next turn): dashed. Only the minimal bar shows them; the full
+   panel keeps its text line instead. */
+.sf2e-combater .combater-tracker-condition-icons { display: none; }
+.sf2e-combater .combater-condition-icon { position: relative; display: inline-flex; width: 24px; height: 24px; padding: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-raised); cursor: help; }
+.sf2e-combater .combater-condition-icon img { width: 100%; height: 100%; border: 0; object-fit: contain; }
+.sf2e-combater .combater-condition-icon.is-pending { border-style: dashed; border-color: var(--text-4); img { opacity: 0.6; } }
+.sf2e-combater .combater-condition-value { position: absolute; right: -5px; bottom: -5px; min-width: 13px; padding: 0 2px; border-radius: 2px; background: var(--bg-app); color: var(--text-1); font-family: var(--font-data); font-size: 12px; font-weight: 500; line-height: 13px; text-align: center; }
+
+.sf2e-combater .combater-turn-controls { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.sf2e-combater .combater-turn-controls.is-header { flex: 0 1 auto; max-width: 100%; margin: 0 0 0 auto; }
+.sf2e-combater .combater-turn-split { display: inline-flex; align-items: stretch; gap: 2px; }
+.sf2e-combater .combater-turn-waiting { margin-right: auto; color: var(--text-1); font-size: 13px; > i { color: var(--pending); } }
+
+.sf2e-combater .combater-readied { display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 7px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-1); }
+.sf2e-combater .combater-readied > i { flex: 0 0 auto; color: var(--text-2); }
+.sf2e-combater .combater-readied-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.3; }
+.sf2e-combater .combater-readied-text strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.sf2e-combater .combater-readied.has-movement { cursor: help; }
+.sf2e-combater .combater-readied.has-movement:hover { border-color: var(--text-4); }
+
+/* Turn order: a compact strip. */
+.sf2e-combater .combater-upcoming { flex: 0 0 auto; margin: 0 0 6px; cursor: default; }
+.sf2e-combater .combater-upcoming-track { position: relative; display: flex; align-items: center; gap: 6px; margin: 0; padding: 1px; overflow: auto hidden; list-style: none; }
+/* A generic list rule gives every non-last item a bottom margin, which lifted the first chip. */
+.sf2e-combater .combater-upcoming-track > li { flex: 0 0 auto; margin: 0; }
+.sf2e-combater .combater-upcoming-label { order: -1; padding-left: 6px; color: var(--text-2); font-family: var(--font-data); font-size: 12px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; }
+.sf2e-combater .combater-upcoming-name { max-width: 100%; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.sf2e-combater .combater-upcoming-round { color: var(--text-2); font-family: var(--font-data); font-size: 12px; font-weight: 400; }
+/* The ring follows the token's disposition, in brightness and pattern as well as in hue. */
+.sf2e-combater .combater-upcoming-portrait { width: 22px; height: 22px; border: 2px solid var(--text-4); border-radius: 50%; background: var(--bg-raised); object-fit: cover; }
+.sf2e-combater .is-friendly > .combater-upcoming-portrait { border-color: var(--good); }
+.sf2e-combater .is-hostile > .combater-upcoming-portrait { border-color: var(--danger); }
+.sf2e-combater .is-secret > .combater-upcoming-portrait { border-style: dashed; }
+
+/* ---- Setup and toolbar ---- */
+.sf2e-combater .combater-actions { display: flex; grid-area: actions; flex-direction: column; gap: 5px; align-items: stretch; width: 100%; min-width: 0; max-width: none; }
+.sf2e-combater .combater-actions-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; justify-content: flex-end; min-width: 0; }
+.sf2e-combater .combater-planning { gap: 8px; }
+.sf2e-combater .combater-planning.has-upcoming {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "setup upcoming" "toolbar upcoming";
+  align-items: center;
+  column-gap: 10px;
+}
+.sf2e-combater .combater-planning.has-upcoming:not(:has(.combater-setup-row)) { grid-template-areas: "toolbar upcoming"; }
+.sf2e-combater .combater-planning .combater-upcoming { grid-area: upcoming; align-self: center; }
+@container combater-shell (max-width: 480px) {
+  .sf2e-combater .combater-planning.has-upcoming { grid-template-areas: "setup upcoming" "toolbar toolbar"; }
+  .sf2e-combater .combater-planning.has-upcoming:not(:has(.combater-setup-row)) { grid-template-areas: "toolbar upcoming"; }
+}
+.sf2e-combater .combater-setup-row { grid-area: setup; display: flex; flex-wrap: nowrap; align-items: center; gap: 3px; min-width: 0; }
+.sf2e-combater .combater-plan-toolbar { grid-area: toolbar; justify-content: flex-start; gap: 6px; }
+.sf2e-combater .combater-utilities { display: flex; flex: 0 0 auto; gap: 2px; margin-left: auto; }
+.sf2e-combater .combater-profile-caret { font-size: 10px; }
+
+.sf2e-combater :is(.combater-header-autofill, .combater-header-browse, .combater-header-resource, .combater-header-intel, .combater-alt-promote) span { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.sf2e-combater .combater-header-resource span { max-width: 72px; }
+.sf2e-combater .combater-header-intel span { max-width: 82px; }
+.sf2e-combater .combater-header-tactic-label {
+  display: inline-block;
+  overflow: hidden;
+  min-width: 0;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Alternative plans: previous / Plan N of M / next. */
+.sf2e-combater .combater-header-alternatives { display: inline-flex; align-items: center; gap: 4px; height: 32px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 0 4px; background: var(--bg-card); color: var(--text-2); font-size: 13px; }
+.sf2e-combater .combater-alt-position { white-space: nowrap; font-variant-numeric: tabular-nums; strong { color: var(--text-1); font-weight: 600; } }
+
+/* ---- What opens over the panel: the turn menu, Plan setup, a step's tools, "Why this plan" ---- */
+.sf2e-combater :is(.combater-turn-menu, .combater-profile-menu, .combater-quick-tools, .combater-plan-why) {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-panel);
+  color: var(--text-1);
+}
+.sf2e-combater .combater-turn-menu { width: 250px; max-width: calc(100vw - 16px); padding: 5px; }
+.sf2e-combater .combater-turn-menu button > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sf2e-combater .combater-turn-menu small { color: var(--text-2); font-size: 12px; font-weight: 400; }
+.sf2e-combater .combater-turn-menu .action-glyph { font-family: "Pathfinder2eActions", sans-serif; font-size: 14px; font-weight: normal; letter-spacing: 0; line-height: 1; }
+.sf2e-combater .combater-profile-menu { min-width: 200px; max-width: calc(100vw - 16px); padding: 5px; }
+.sf2e-combater .combater-quick-tools { display: none; align-items: center; gap: 4px; padding: 4px; }
+.sf2e-combater .combater-quick-tools:popover-open { display: flex; }
+.sf2e-combater .combater-quick-tools-title { max-width: 160px; padding: 0 4px; overflow: hidden; font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+
+.sf2e-combater .combater-plan-why {
+  width: min(288px, calc(100vw - 16px));
+  padding: 10px 12px;
+  /* Same type everywhere: the minimal bar's header would otherwise pass down its own. */
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+}
+.sf2e-combater .combater-plan-why header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.sf2e-combater .combater-plan-why header strong { font-family: var(--font-heading); font-size: 14px; font-weight: 600; }
+.sf2e-combater .combater-plan-why-versus { color: var(--text-2); white-space: nowrap; }
+.sf2e-combater .combater-plan-why-versus b { margin-left: 2px; color: var(--text-1); font-family: var(--font-data); font-weight: 500; }
+.sf2e-combater .combater-plan-why-diff { display: grid; gap: 3px; margin: 0 0 8px; padding: 0; list-style: none; }
+.sf2e-combater .combater-plan-why-diff li { display: flex; align-items: center; gap: 7px; margin: 0; padding: 4px 7px; border-radius: var(--radius-sm); background: var(--bg-card); }
+.sf2e-combater .combater-plan-why-diff li i { flex: 0 0 auto; width: 12px; color: var(--text-2); font-size: 10px; text-align: center; }
+.sf2e-combater .combater-plan-why-diff li.is-drop { color: var(--text-2); span { text-decoration: line-through; text-decoration-color: var(--text-4); } }
+.sf2e-combater .combater-plan-why-outcomes { display: flex; flex-wrap: wrap; gap: 5px; }
+.sf2e-combater .combater-plan-why-chip { height: auto; min-height: 24px; padding-block: 3px; font-size: 13px; line-height: 1.3; white-space: normal; }
+
+/* ---- Footer: run the plan, its progress, what was thought of it ---- */
+.sf2e-combater .combater-run-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border-divider);
+  background: var(--bg-panel);
+}
+.sf2e-combater .combater-run-row { display: flex; align-items: center; gap: 6px; }
+.sf2e-combater .combater-run-next > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf2e-combater .combater-turn-complete { height: 22px; font-size: 13px; }
+.sf2e-combater .combater-run-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--text-2); font-size: 12px; }
+.sf2e-combater .combater-run-meta-gap { flex: 1 1 auto; }
+.sf2e-combater .combater-run-progress { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.sf2e-combater .combater-run-progress-bar { width: 64px; }
+.sf2e-combater .combater-plan-preference { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+.sf2e-combater .combater-plan-preference-label { font-family: var(--font-data); letter-spacing: 0.06em; text-transform: uppercase; }
+
+/* Once every step has run, the header End turn becomes the obvious next action. */
+/* A copy of the button's shape expands and fades behind it. Only transform and opacity animate
+   (compositor-only), since the canvas behind the panel renders every frame. */
+.sf2e-combater .combater-turn-split.is-turn-complete { position: relative; isolation: isolate; }
+.sf2e-combater .combater-turn-split.is-turn-complete::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--accent);
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: combater-end-turn-pulse 1.8s ease-out infinite;
+}
+@keyframes combater-end-turn-pulse {
+  0% { opacity: .9; transform: scale(1); }
+  70% { opacity: 0; transform: scale(1.05, 1.35); }
+  100% { opacity: 0; transform: scale(1.05, 1.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf2e-combater .combater-turn-split.is-turn-complete::after { animation: none; opacity: 0; }
+}
+
+/* Tiny viewport: let the floating panel fill the screen width. */
+@media (max-width: 430px) {
+  .sf2e-combater.combater-panel { min-width: calc(100vw - 24px); }
+}
+
+/* Narrow viewport: tighten identity and rows. */
+@media (max-width: 480px) {
+  .sf2e-combater .combater-identity { grid-template-columns: 38px minmax(0, 1fr); gap: 8px; }
+  .sf2e-combater .combater-portrait { width: 38px; height: 38px; }
+  .sf2e-combater .combater-step-cost { width: 24px; }
+}
+
+/* ---- Minimal mode (header toggle, driven by the `expanded` flag): a frameless, see-through floating
+   bar with only the action tracker, End turn, and the upcoming-turns strip. Drag it anywhere by
+   its background; the corner button opens the full panel. No `filter`/backdrop-filter here --
+   it would re-composite over the live canvas every frame (see .combater-panel above). ---- */
+.sf2e-combater.combater-panel.is-minimal {
+  min-width: 0;
+  max-width: calc(100vw - 24px);
+  /* The window stays wide (the narrow-bar queries measure it) and is meant to be invisible: only
+     the bar inside shows, as wide as its parts. UI theme modules frame every window root, which
+     drew a long empty box around a short bar, so these need important to outrank them. */
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  /* A full bar can outgrow the window (see min-width on .combater-shell.is-minimal); Foundry's
+     window clips its content, which cut the expand button off at the window edge. */
+  overflow: visible;
+  /* The bar shrinks to its parts (see .combater-shell.is-minimal); the empty rest of the
+     window must not swallow canvas clicks. */
+  pointer-events: none;
+  /* UI modules blur behind the window root too (Carolingian UI's glass effect), so the transparent
+     root blurred the canvas around the bar. Their selectors carry IDs in :not(), so only important
+     outranks them. */
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.sf2e-combater.combater-panel.is-minimal > .window-header,
+.sf2e-combater.combater-panel.is-minimal > .window-resize-handle {
+  display: none;
+}
+
+/* Themes also draw window frames as pseudo-elements on the root or its content: important beats those. */
+.sf2e-combater.combater-panel.is-minimal::before,
+.sf2e-combater.combater-panel.is-minimal::after,
+.sf2e-combater.combater-panel.is-minimal > .window-content::before,
+.sf2e-combater.combater-panel.is-minimal > .window-content::after {
+  display: none !important;
+}
+
+.sf2e-combater.combater-panel.is-minimal .window-content {
+  /* Foundry's dark theme blurs behind every window's content. Here the content is a full-width
+     transparent strip, so it blurred the canvas beside the bar (and a filter over the live canvas
+     costs frames). */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  /* The narrow-bar queries measure the window here; a container shell couldn't shrink to fit. */
+  container: combater-shell / inline-size;
+  align-items: flex-start;
+  overflow: visible;
+  /* Important beats the frame a UI theme module gives every window's content. */
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Only as wide as the parts it shows, so hiding one (Customize minimal bar) closes the gap. It is
+   see-through, so whatever has text in it brings a solid surface. */
+.sf2e-combater .combater-shell.is-minimal {
+  container-type: normal;
+  width: fit-content;
+  max-width: 100%;
+  /* Never narrower than its fixed parts (wins over max-width): a full plan plus a Quickened
+     tracker can outgrow the window, and the expand button then hung outside the bar. */
+  min-width: min-content;
+  pointer-events: auto;
+  overflow: visible;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-app) 55%, transparent);
+  box-shadow: var(--shadow-card);
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+
+.sf2e-combater .combater-shell.is-minimal:hover,
+.sf2e-combater .combater-shell.is-minimal:focus-within {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--bg-app) 92%, transparent);
+}
+
+.sf2e-combater .combater-shell.is-minimal > :not(.combater-compact),
+.sf2e-combater .combater-shell.is-minimal .combater-identity,
+.sf2e-combater .combater-shell.is-minimal .combater-compact > .combater-turn-controls:not(.is-delayed),
+.sf2e-combater .combater-shell.is-minimal .combater-planning,
+.sf2e-combater .combater-shell.is-minimal .combater-header-clock {
+  display: none;
+}
+
+.sf2e-combater .combater-shell.is-minimal .combater-compact {
+  display: grid;
+  grid-template-areas: "tools run tracker readied delayed upcoming turn expand";
+  grid-template-columns: auto auto auto auto auto minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+  padding: 6px;
+}
+
+.sf2e-combater .combater-shell.is-minimal .combater-top-row,
+.sf2e-combater .combater-shell.is-minimal .combater-turn-status {
+  display: contents;
+}
+
+/* Nothing to show (no encounter): one muted line so the bar isn't an empty strip. */
+.sf2e-combater .combater-minimal-idle { grid-area: upcoming; min-width: 0; overflow: hidden; border-radius: var(--radius-sm); padding: 5px 9px; background: var(--bg-panel); color: var(--text-2); font-size: 13px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.sf2e-combater .combater-minimal-idle i { margin-right: 4px; }
+
+/* The glyphs already show what's left (click spends, right-click refunds), so the bar drops the
+   text lines; the "planned" and condition sub-lines stay in the full panel. */
+.sf2e-combater .combater-shell.is-minimal .combater-action-tracker {
+  grid-area: tracker;
+  flex-wrap: nowrap;
+  /* Never narrower than its glyphs: a Quickened bolt stays inside the tracker instead of spilling
+     past its border onto End turn. The upcoming-turn column takes the squeeze instead. */
+  min-width: max-content;
+  padding: 4px 8px;
+}
+.sf2e-combater .combater-shell.is-minimal .combater-tracker-text { display: none; }
+.sf2e-combater .combater-shell.is-minimal .combater-tracker-condition-icons { display: inline-flex; align-items: center; gap: 6px; }
+/* The Quickened badge shrinks to its bolt; its tooltip still explains it. */
+.sf2e-combater .combater-shell.is-minimal .combater-tracker-quickened-text { display: none; }
+
+/* A readied action rides in the bar as a compact chip: bullseye plus its change-destination /
+   Use / discard buttons; the action's name is in the chip's tooltip. */
+.sf2e-combater .combater-shell.is-minimal .combater-readied { grid-area: readied; gap: 5px; margin: 0; padding: 3px 4px 3px 9px; }
+.sf2e-combater .combater-shell.is-minimal .combater-readied-text { display: none; }
+
+/* Auto-fill and Browse, icon-only, at the bar's left edge. */
+.sf2e-combater .combater-minimal-tools { display: none; }
+.sf2e-combater .combater-shell.is-minimal .combater-minimal-tools { grid-area: tools; display: flex; align-items: center; gap: 4px; }
+.sf2e-combater .combater-shell.is-minimal :is(.combater-minimal-setup, .combater-minimal-autofill) { display: contents; }
+
+/* Auto-fill's plan cycle, compact: < 1/33 >. */
+.sf2e-combater .combater-shell.is-minimal .combater-minimal-cycle { display: inline-flex; align-items: center; height: 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-panel); }
+.sf2e-combater .combater-shell.is-minimal .combater-minimal-cycle-position { min-width: 30px; color: var(--text-1); font-family: var(--font-data); font-size: 12px; font-weight: 500; text-align: center; white-space: nowrap; }
+
+/* The plan, compact: one chip per step still to run, clickable in any order. The icon says what a
+   click does (run, or the choice the step still needs); hover previews it and lights its glyphs. */
+.sf2e-combater .combater-minimal-plan { display: none; }
+.sf2e-combater .combater-shell.is-minimal .combater-minimal-plan { grid-area: run; display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.sf2e-combater .combater-shell.is-minimal .combater-minimal-plan > li { display: contents; }
+.sf2e-combater .combater-shell.is-minimal .combater-quick-step > img {
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  border: 0;
+  object-fit: cover;
+  /* The art covers the button's fill, so it takes the fill's cut corner. */
+  clip-path: polygon(0 0, calc(100% - var(--sf-cut) + 0.6px) 0, 100% calc(var(--sf-cut) - 0.6px), 100% 100%, 0 100%);
+}
+.sf2e-combater .combater-shell.is-minimal .combater-quick-step-number { font-family: var(--font-data); font-size: 13px; font-weight: 500; }
+.sf2e-combater .combater-shell.is-minimal .combater-quick-step > i { position: absolute; right: 1px; bottom: 1px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 2px; background: var(--bg-app); font-size: 10px; }
+/* Later attacks carry their multiple attack penalty in the chip's top-left corner. */
+.sf2e-combater .combater-shell.is-minimal .combater-quick-step-map { position: absolute; top: 1px; left: 1px; padding: 0 2px; border-radius: 0 0 2px 0; background: var(--bg-app); color: var(--text-1); font-family: var(--font-data); font-size: 12px; font-weight: 500; line-height: 13px; }
+.sf2e-combater .combater-shell.is-minimal .combater-quick-step.is-blocked { opacity: 0.55; cursor: context-menu; }
+/* A step already run: dimmed, with an undo badge. */
+.sf2e-combater .combater-shell.is-minimal .combater-quick-step.is-done > :is(img, .combater-quick-step-number) { opacity: 0.45; }
+.sf2e-combater .combater-shell.is-minimal .combater-quick-step.is-done:hover > :is(img, .combater-quick-step-number) { opacity: 0.8; }
+/* Steps of one activity (Flurry of Blows) sit together on a plate exactly as tall as the chips, so the
+   row stays aligned; with the "+" it reads as one unit. */
+.sf2e-combater .combater-shell.is-minimal .combater-minimal-plan > li.combater-quick-group { display: inline-flex; align-items: center; gap: 2px; margin: 0; border-radius: var(--radius-sm); background: var(--fill-planned); }
+.sf2e-combater .combater-shell.is-minimal .combater-quick-join { flex: 0 0 auto; color: var(--text-1); font-size: 10px; }
+.sf2e-combater .combater-shell.is-minimal .combater-quick-slot { display: contents; }
+
+/* Delay rides in the bar too: the waiting label or Jump in, and the GM's Jump in for other waiting creatures. */
+.sf2e-combater .combater-shell.is-minimal .combater-turn-controls.is-delayed { grid-area: delayed; flex-wrap: nowrap; gap: 5px; margin: 0; }
+.sf2e-combater .combater-shell.is-minimal .combater-turn-waiting { margin-right: 0; border-radius: var(--radius-sm); padding: 4px 8px; background: var(--bg-panel); white-space: nowrap; }
+.sf2e-combater .combater-shell.is-minimal .combater-turn-controls.is-header { grid-area: turn; }
+
+/* Turn order in the bar: portraits only. The next creature keeps its button frame; the names, the
+   "Next turn" caption and round markers live in each portrait's tooltip. No scrolling: a whole
+   circuit is listed, and whatever doesn't fit fades out at the right edge. */
+.sf2e-combater .combater-shell.is-minimal .combater-upcoming { grid-area: upcoming; display: flex; justify-content: flex-start; min-width: 0; margin: 0 0 0 4px; overflow: hidden; mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
+.sf2e-combater .combater-shell.is-minimal .combater-upcoming-track { gap: 3px; min-width: 0; overflow: hidden; }
+.sf2e-combater .combater-shell.is-minimal .combater-upcoming-track > li { display: flex; }
+.sf2e-combater .combater-shell.is-minimal .combater-upcoming-turn :is(.combater-upcoming-label, .combater-upcoming-name, .combater-upcoming-round) { display: none; }
+.sf2e-combater .combater-shell.is-minimal .combater-upcoming-portrait { flex-shrink: 0; width: 26px; height: 26px; }
+.sf2e-combater .combater-shell.is-minimal .is-next > .combater-upcoming-portrait { width: 30px; height: 30px; }
+/* A quiet chevron between turns so the avatars read as a sequence. */
+.sf2e-combater .combater-shell.is-minimal .combater-upcoming-track > li + li::before { content: "\203A"; align-self: center; padding: 0 4px 0 2px; color: var(--text-4); font-size: 16px; line-height: 1; }
+
+/* Customize minimal bar: parts the user switched off. */
+.sf2e-combater .combater-shell.is-minimal.hide-autofill .combater-minimal-tool.is-autofill,
+.sf2e-combater .combater-shell.is-minimal.hide-browse .combater-minimal-tool.is-browse,
+.sf2e-combater .combater-shell.is-minimal.hide-plan .combater-minimal-tool.is-clear,
+.sf2e-combater .combater-shell.is-minimal.hide-plan .combater-minimal-tool.is-undo-clear,
+.sf2e-combater .combater-shell.is-minimal.hide-setup .combater-minimal-setup,
+.sf2e-combater .combater-shell.is-minimal.hide-intel .combater-minimal-tool.is-intel,
+.sf2e-combater .combater-shell.is-minimal.hide-cycle .combater-minimal-cycle,
+.sf2e-combater .combater-shell.is-minimal.hide-plan .combater-minimal-plan,
+.sf2e-combater .combater-shell.is-minimal.hide-tracker .combater-action-tracker,
+.sf2e-combater .combater-shell.is-minimal.hide-readied .combater-readied,
+.sf2e-combater .combater-shell.is-minimal.hide-delay .combater-turn-controls.is-delayed,
+.sf2e-combater .combater-shell.is-minimal.hide-upcoming .combater-upcoming,
+.sf2e-combater .combater-shell.is-minimal.hide-turn .combater-turn-controls.is-header {
+  display: none;
+}
+
+/* ---- What is added to core's own UI and to the system's messages: core's variables ---- */
+
+/* Intel and Recall Knowledge in the combat tracker: the same as core's own controls in the row. */
+.sf2e-combater-combatant-intel,
+.sf2e-combater-combatant-recall,
+.sf2e-combater-combatant-intel-gm {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-12);
+  line-height: 1;
+  cursor: pointer;
+}
+:is(.sf2e-combater-combatant-intel, .sf2e-combater-combatant-recall, .sf2e-combater-combatant-intel-gm):is(:hover, :focus-visible) { background: none; color: var(--color-text-emphatic); }
+
+/* The secret Recall Knowledge roll, posted as the system's own check message. */
+.sf2e-combater-rk-roll h4 { display: flex; gap: 6px; align-items: center; margin: 0 0 5px; }
+.sf2e-combater-rk-roll .rk-meta,
+.sf2e-combater-rk-roll .rk-die { display: flex; justify-content: space-between; gap: 8px; }
+.sf2e-combater-rk-roll .rk-question { margin: 4px 0; font-size: 12px; font-style: italic; }
+.sf2e-combater-rk-roll table { width: 100%; margin: 6px 0; border-collapse: collapse; font-size: 12px; }
+.sf2e-combater-rk-roll th,
+.sf2e-combater-rk-roll td { padding: 3px 5px; text-align: left; }
+/* A skill and the outcomes under it are one stripe. Core stripes every second row instead. */
+.sf2e-combater-rk-roll tbody tr { background: none; }
+.sf2e-combater-rk-roll tbody tr:nth-child(odd of [data-skill]),
+.sf2e-combater-rk-roll tbody tr:nth-child(odd of [data-skill]) + .rk-outcomes-row { background: color-mix(in srgb, currentColor 9%, transparent); }
+.sf2e-combater-rk-roll .rk-outcomes-row td { padding: 1px 5px 6px; }
+.sf2e-combater-rk-roll .rk-outcomes { display: flex; flex-wrap: wrap; gap: 5px; }
+.sf2e-combater-rk-roll td[class^="rank-"] { font-weight: 700; }
+.sf2e-combater-rk-roll td.rank-0 { color: var(--color-proficiency-untrained); }
+.sf2e-combater-rk-roll td.rank-1 { color: var(--color-proficiency-trained); }
+.sf2e-combater-rk-roll td.rank-2 { color: var(--color-proficiency-expert); }
+.sf2e-combater-rk-roll td.rank-3 { color: var(--color-proficiency-master); }
+.sf2e-combater-rk-roll td.rank-4 { color: var(--color-proficiency-legendary); }
+.sf2e-combater-rk-roll .rk-die { align-items: center; margin-top: 6px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 4px; padding: 4px 8px; font-size: 13px; }
+.sf2e-combater-rk-roll .rk-die strong { font-size: 18px; }
+
+/* The Flanking rule's choices in core's settings window, each with a drawing of what it allows. */
+.combater-flanking-setting .form-fields { display: none; }
+.combater-flanking-cards { display: grid; flex: 1 0 100%; grid-template-columns: repeat(auto-fit, minmax(100px, 112px)); grid-column: 1 / -1; gap: 6px; width: 100%; margin-top: 8px; }
+.combater-flanking-card { display: flex; flex-direction: column; align-items: center; gap: 4px; height: auto; border: 1px solid var(--color-fieldset-border); border-radius: 4px; padding: 4px; background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; line-height: 1.1; cursor: pointer; }
+.combater-flanking-card:is(:hover, .active) { border-color: var(--color-border-highlight); }
+.combater-flanking-card.active { box-shadow: 0 0 6px var(--color-shadow-highlight); }
+.combater-flanking-card-label { font-size: var(--font-size-12); text-align: center; }
+.combater-flanking-card svg.combater-dg { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; min-height: 84px; }
+.combater-dg-grid { stroke: currentColor; stroke-opacity: .18; stroke-width: 2; }
+.combater-dg-ally { fill: var(--color-level-info); fill-opacity: .35; stroke: var(--color-level-info); stroke-width: 4; }
+.combater-dg-target { fill: var(--color-level-warning); fill-opacity: .35; stroke: var(--color-level-warning); stroke-width: 4; }
+.combater-dg-dot { fill: currentColor; }
+.combater-dg-line { stroke-width: 6; stroke-linecap: round; }
+.combater-dg-line.combater-dg-pass { stroke: var(--color-level-success); }
+.combater-dg-line.combater-dg-fail { stroke: var(--color-level-error); stroke-opacity: .6; stroke-width: 4; stroke-dasharray: 14 12; }
+.combater-dg-badge { fill: var(--color-light-1); stroke: var(--color-cool-5); stroke-width: 6; font-size: 34px; font-weight: 700; paint-order: stroke; }
+
+/* ---- Dialogs: only the layout of what they ask; the shared components draw the rest ---- */
+.sf2e-combater.sf-window.dialog {
+  max-width: calc(100vw - 32px);
+
+  .dialog-content :is(p, ul) { margin: 0; }
+  .dialog-content [hidden] { display: none; }
+  .form-footer { flex-wrap: wrap; }
+  .combater-pick-grid.is-compact { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+
+  /* A field core builds from a DataField reads core's own variables, not the shared field classes. */
+  .form-group {
+    --color-form-label: var(--text-2);
+    --color-form-label-hover: var(--text-2);
+    --color-form-hint: var(--text-2);
+    --color-form-hint-hover: var(--text-2);
+
+    /* Core sets these on the input itself, so they are not inherited from here. */
+    input[type="range"] {
+      --range-track-color: var(--bg-raised);
+      --range-track-border-color: var(--border-strong);
+      --range-thumb-background-color: var(--bg-card);
+      --range-thumb-border-color: var(--text-2);
+    }
+    input[type="number"] { height: 32px; background: var(--bg-app); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text-1); font-family: var(--font-data); font-size: 14px; }
+    input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  }
+}
+
+/* The cards a dialog or window is answered with. Border and fill are two clipped layers, as on .sf-btn, so
+   the cut corner keeps its border. The two on/off cards show the toggle that turns them on. */
+.sf2e-combater.sf-window :is(.combater-pick-card, .combater-ready-card, .combater-ready-map, .combater-delay-choice, .combater-tactic-custom-card, .combater-intel-audience-card, .combater-browser-tile, .combater-turn-intent-decision:where(:not(.is-field))) {
+  --sf-cut: 9px;
+  --sf-line: var(--border-strong);
+  --sf-fill: var(--bg-card);
+  position: relative;
+  isolation: isolate;
+  margin: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text-1);
+  cursor: pointer;
+
+  &::before,
+  &::after { content: ""; position: absolute; z-index: -1; }
+  &::before {
+    inset: 0;
+    background: var(--sf-line);
+    clip-path: polygon(0 0, calc(100% - var(--sf-cut)) 0, 100% var(--sf-cut), 100% 100%, 0 100%);
+  }
+  &::after {
+    inset: 1px;
+    background: var(--sf-fill);
+    clip-path: polygon(0 0, calc(100% - var(--sf-cut) + 0.6px) 0, 100% calc(var(--sf-cut) - 0.6px), 100% 100%, 0 100%);
+  }
+
+  &:hover { --sf-line: var(--text-4); }
+  &:is(:has(input:checked), .is-selected) { --sf-line: var(--accent); --sf-fill: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-card); }
+  &:is(:focus-visible, :has(> input:not(.sf-check):focus-visible)) { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+  > input:not(.sf-check) { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+}
+.sf2e-combater.sf-window :is(.combater-pick-card, .combater-ready-card) {
+  padding: 7px 26px 7px 7px;
+
+  .combater-pick-art,
+  .combater-ready-card-art { background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text-2); }
+  .combater-pick-text strong,
+  .combater-ready-card-text strong { font-size: 14px; font-weight: 600; }
+  .combater-pick-text small,
+  .combater-ready-card-text small { color: var(--text-2); font-size: 12px; }
+  strong { overflow-wrap: anywhere; }
+  .combater-pick-check,
+  .combater-ready-card-check { position: absolute; top: 9px; right: 9px; color: var(--accent); font-size: 12px; opacity: 0; }
+  &:has(input:checked) :is(.combater-pick-check, .combater-ready-card-check) { opacity: 1; }
+}
+
+/* The dialog a choice belongs to marks it without taking it: the answer stays the user's. A Keep or
+   a filter that is on is marked the same way. */
+.sf2e-combater.sf-window .sf-btn:is(.is-suggested, .is-picked, .is-active, .combater-browser-toggle[aria-pressed="true"]) {
+  --sf-line: var(--accent);
+  --sf-fill: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-card);
+
+  i { color: var(--accent); }
+}
+
+.sf2e-combater-card-dialog .combater-card-dialog-body { display: grid; gap: 14px; }
+
+.combater-encounter-odds { display: grid; gap: 14px; }
+.combater-encounter-odds-band strong { font-family: var(--font-heading); font-size: 20px; font-weight: 600; line-height: 1.2; }
+
+/* Shift+Delay: the creature to return after. */
+.sf2e-combater-delay-dialog .combater-delay-targets { min-width: 0; margin: 0; padding: 0; border: 0; }
+.sf2e-combater-delay-dialog .combater-delay-targets legend { margin-bottom: 10px; padding: 0; }
+.sf2e-combater-delay-dialog .combater-delay-choices { display: flex; flex-direction: column; gap: 6px; max-height: min(380px, 55vh); overflow-y: auto; padding: 3px; }
+.sf2e-combater-delay-dialog .combater-delay-choice { display: grid; grid-template-columns: 26px 42px minmax(0, 1fr) auto 16px; align-items: center; gap: 10px; min-height: 60px; padding: 8px 12px; flex-shrink: 0; }
+.sf2e-combater-delay-dialog .combater-delay-order { color: var(--text-2); font-family: var(--font-data); font-size: 13px; }
+.sf2e-combater-delay-dialog .combater-delay-portrait { display: block; width: 42px; height: 42px; object-fit: contain; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-raised); }
+.sf2e-combater-delay-dialog .combater-delay-identity { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.sf2e-combater-delay-dialog .combater-delay-name { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.sf2e-combater-delay-dialog .combater-delay-round { color: var(--text-2); font-size: 13px; line-height: 1.25; }
+.sf2e-combater-delay-dialog .combater-delay-initiative { display: flex; flex-direction: column; align-items: center; min-width: 48px; }
+.sf2e-combater-delay-dialog .combater-delay-initiative small { color: var(--text-2); font-size: 12px; line-height: 1.25; }
+.sf2e-combater-delay-dialog .combater-delay-initiative strong { font-family: var(--font-data); font-size: 18px; font-weight: 500; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.sf2e-combater-delay-dialog .combater-delay-check { width: 14px; height: 14px; border: 1px solid var(--text-4); border-radius: var(--radius-sm); }
+.sf2e-combater-delay-dialog .combater-delay-choice:has(input:checked) .combater-delay-check { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 3px var(--bg-card); }
+
+/* ---- Action browser: its layout, and what the shared components leave to it. The window also
+   carries the panel's class, so what it shares with the panel is restated under .combater-browser. ---- */
+.sf2e-combater.combater-browser .window-content { overflow: hidden; }
+.sf2e-combater.combater-browser {
+  .combater-browser-shell { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
+  .combater-browser-header { display: flex; flex: 0 0 auto; flex-direction: column; border-bottom: 1px solid var(--border-divider); }
+  .combater-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--space-3); scrollbar-width: thin; }
+  .combater-plan-list { display: grid; gap: var(--space-4); min-width: 0; }
+  .sf-empty { margin: 0; }
+
+  /* Five tabs with their counts share the window's narrow width. */
+  .combater-tabs { gap: 0; padding: 0 var(--space-1); }
+  .combater-tabs > button { flex: 1 1 auto; justify-content: center; gap: 4px; min-width: 0; padding: 0 4px; font-size: 12px; letter-spacing: 0; }
+  .combater-tabs > .active::after { right: 4px; left: 4px; }
+  .combater-tabs button:disabled { color: var(--text-3); cursor: not-allowed; }
+  /* The system draws its action icons black. */
+  .combater-tab-glyph { flex: 0 0 auto; width: 14px; height: 14px; border: 0; object-fit: contain; filter: invert(1); }
+  .combater-tab-count,
+  .combater-section-count { flex: 0 0 auto; color: var(--text-2); font-family: var(--font-data); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  .combater-browser-toolbar { display: flex; align-items: center; gap: 6px; padding: var(--space-3) var(--space-3) var(--space-2); }
+  .combater-search { flex: 1 1 auto; min-width: 0; }
+  .combater-search .sf-input { padding-right: 6px; text-overflow: ellipsis; }
+  /* As tall as the search field beside them. */
+  .combater-browser-toggle { flex: 0 0 auto; gap: 5px; height: 32px; padding: 0 8px; }
+  .combater-browser-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 0 var(--space-3) var(--space-3);
+    font-size: 14px;
+
+    strong { color: var(--text-1); font-weight: 600; }
+    .fa-triangle-exclamation { color: var(--warning); font-size: 13px; }
+  }
+  .combater-browser-pips { display: inline-flex; gap: 1px; color: var(--text-1); }
+  .combater-browser-pips .action-glyph { font-family: "Pathfinder2eActions", sans-serif; font-size: 16px; font-weight: normal; line-height: 1; }
+  .combater-browser-bar-target { margin-left: auto; }
+
+  .combater-section-head { display: flex; align-items: center; gap: var(--space-2); min-height: 22px; margin-bottom: var(--space-2); }
+  .combater-section-list:has(> .sf-row) {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+
+    > :last-child { border-bottom: 0; }
+  }
+  /* The hint already says which section it stands in for. */
+  .combater-action-section:has(.combater-favorites-hint) .combater-section-head { display: none; }
+  .combater-favorites-hint { padding: var(--space-2) var(--space-3); }
+
+  /* The rows the browser can't do now keep their text readable; the picture and the name step back. */
+  .combater-browser-row:is(.is-disabled, .is-over, .is-excluded) {
+    .combater-browser-icon { filter: grayscale(1); opacity: 0.5; }
+    .combater-browser-name { color: var(--text-3); }
+  }
+  .combater-browser-icon { width: 28px; height: 28px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-raised); object-fit: cover; }
+  .combater-favorite.is-active i { color: var(--accent); }
+  .combater-browser-main {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 32px;
+    padding: 3px var(--space-2);
+    line-height: 1.3;
+    text-align: left;
+  }
+  :is(.combater-browser-name, .combater-browser-why) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .combater-browser-name { color: var(--text-1); font-size: 14px; font-weight: 600; }
+  .combater-browser-why {
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 400;
+
+    i { color: inherit; }
+    :is(.is-target, .is-warning) { color: var(--text-1); }
+    .is-warning i { color: var(--warning); }
+  }
+  .combater-browser-row.is-expanded .combater-browser-why { white-space: normal; }
+  .combater-browser-odds { min-width: 34px; color: var(--text-1); font-family: var(--font-data); font-size: 13px; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+  .combater-browser-odds:empty { min-width: 0; }
+  .combater-browser-recharge { gap: 4px; height: 24px; padding: 0 8px 0 6px; font-family: var(--font-data); font-size: 12px; }
+  .combater-add-action:disabled { opacity: 1; }
+  .combater-step-drag { display: inline-flex; align-items: center; justify-content: center; width: 20px; min-height: 26px; color: var(--text-2); font-size: 12px; }
+  .combater-step-drag:hover { color: var(--text-1); }
+
+  .combater-browser-detail { display: grid; grid-column: 3 / -1; gap: var(--space-2); padding: 0 0 4px; }
+  .combater-browser-row:not(:has([data-favorite-action])) .combater-browser-detail { grid-column: 2 / -1; }
+  .combater-browser-detail p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.45; }
+  :is(.combater-browser-detail-actions, .combater-detail-chips) { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin: 0; }
+  .combater-detail-chip { padding: 3px 7px; }
+
+  /* Compact: tabs by glyph, toggles by icon, and actions as tiles, the picture over the name. */
+  .is-compact .combater-tabs > button > span:not(.combater-tab-count),
+  .is-compact .combater-browser-toggle-label { display: none; }
+  .is-compact .combater-browser-toggle { width: 32px; padding: 0; }
+  .combater-browser-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 6px; }
+  .combater-browser-tiles > .sf-empty { grid-column: 1 / -1; }
+  .combater-browser-tile {
+    --sf-cut: 7px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+    height: auto;
+    min-height: 72px;
+    padding: 7px 4px 5px;
+    font-family: var(--font-text);
+
+    > img { flex: 0 0 auto; width: 32px; height: 32px; border: 0; border-radius: var(--radius-sm); object-fit: cover; }
+    &:is(.is-disabled, .is-over, .is-excluded) {
+      --sf-fill: var(--bg-raised);
+      color: var(--text-3);
+
+      > img { filter: grayscale(1); opacity: 0.5; }
+    }
+    &.is-over { cursor: not-allowed; }
+  }
+  .combater-browser-tile-name {
+    display: -webkit-box;
+    width: 100%;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .combater-browser-tile-star { position: absolute; top: 5px; left: 5px; color: var(--accent); font-size: 12px; }
+  /* Under the cut corner. */
+  .combater-browser-tile-badge {
+    position: absolute;
+    top: 8px;
+    right: 1px;
+    padding: 1px 4px;
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+    background: var(--bg-raised);
+    color: var(--text-1);
+    font-family: var(--font-data);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 14px;
+
+    i { margin-right: 3px; color: var(--text-2); }
+  }
+
+  .combater-unavailable-row { --sf-cols: minmax(0, 1fr) auto 30px; gap: 2px var(--space-2); font-size: 14px; }
+  .combater-unavailable-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .combater-unavailable-cost { color: var(--text-2); font-family: var(--font-data); font-size: 12px; }
+  .combater-unavailable-row .combater-add-action { grid-area: 1 / 3 / span 2; }
+  .combater-unavailable-reason { grid-column: 1 / 3; color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }
+
+  .combater-debug { display: grid; gap: var(--space-2); min-width: 0; }
+  .combater-debug details { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-panel); }
+  .combater-debug summary { padding: 6px var(--space-3); color: var(--text-1); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .debug-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.45fr) minmax(0, 0.4fr) minmax(0, 0.35fr);
+    gap: 6px;
+    align-items: center;
+    border-top: 1px solid var(--border-divider);
+    padding: 5px var(--space-3);
+    font-size: 12px;
+
+    > * { min-width: 0; overflow-wrap: anywhere; }
+    span:first-child { overflow: hidden; color: var(--text-1); text-overflow: ellipsis; white-space: nowrap; }
+    code { border-radius: var(--radius-sm); padding: 1px 4px; background: var(--bg-app); color: var(--text-2); }
+  }
+}
+/* The ⓘ after a tile's name opens the action's details; the rest of the tile adds it. Foundry's
+   core `button > * { pointer-events: none }` reaches it through the name span, so the click would
+   land on the tile's button and add the action: the ⓘ takes pointer events back. */
+.sf2e-combater.combater-browser .combater-browser-tile-info {
+  pointer-events: auto;
+  /* Plain inline (glyph too): an inline-block may wrap away from the name despite the &nbsp;. */
+  display: inline;
+  --fa-display: inline;
+  color: var(--text-2);
+  cursor: help;
+}
+.sf2e-combater.combater-browser .combater-browser-tile-info:hover { color: var(--text-1); }
+/* Long lists scroll without laying out the rows that are out of view. */
+.sf2e-combater .combater-action-row {
+  --sf-cols: 28px 28px minmax(0, 1fr) auto auto;
+  gap: 6px;
+  padding: 6px var(--space-2);
+  contain: layout paint style;
+  content-visibility: auto;
+  contain-intrinsic-size: 54px;
+}
+.sf2e-combater .combater-action-row:has([data-drag-favorite]) { --sf-cols: 28px 28px minmax(0, 1fr) auto auto 20px; }
+.sf2e-combater .combater-action-row:not(:has([data-favorite-action])) { --sf-cols: 28px minmax(0, 1fr) auto; }
+.sf2e-combater .combater-body.is-scrolling .combater-action-row,
+.sf2e-combater .combater-body.is-scrolling .combater-action-row * { pointer-events: none; }
+.sf2e-combater.combater-browser .combater-favorite { width: 28px; height: 28px; }
+
+/* ---- Tactic, Turn intent, Loadout, Effect clock, Minimal parts, and the frame of Intel: only their layout; the shared
+   components and the card look above draw the rest ---- */
+.sf2e-combater:is(.sf2e-combater-tactic-window, .sf2e-combater-turn-intent-window, .sf2e-combater-loadout-window, .sf2e-combater-effect-clock-window, .sf2e-combater-minimal-parts, .sf2e-combater-intel-window) {
+  min-width: min(360px, calc(100vw - 24px));
+  max-width: min(720px, calc(100vw - 24px));
+  /* The frame never outgrows the screen; its content scrolls inside it. */
+  max-height: calc(100vh - 16px);
+  display: flex;
+  flex-direction: column;
+
+  .window-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: calc(100vh - 96px);
+    overflow: hidden auto;
+    padding: 0;
+  }
+
+  strong { color: var(--text-1); font-weight: 600; }
+  small { font-size: 13px; line-height: 1.35; }
+}
+/* Keep its full height inside the flex-column .window-content (which scrolls), or it shrinks to
+   the window and the bottom of the form is out of reach. */
+.combater-tactic-shell { flex-shrink: 0; }
+/* The shared strip undoes its content's padding. Here the content has none, its sections do. */
+.sf2e-combater:is(.sf2e-combater-tactic-window, .sf2e-combater-turn-intent-window, .sf2e-combater-loadout-window, .sf2e-combater-effect-clock-window, .sf2e-combater-minimal-parts, .sf2e-combater-intel-window) .sf-foot { margin: auto 0 0; }
+/* These forms are taller than a laptop's screen: Save stays in view, and a focused field stops above it. */
+:is(.sf2e-combater-tactic-window, .sf2e-combater-turn-intent-window, .sf2e-combater-minimal-parts) {
+  .window-content { scroll-padding-bottom: 104px; }
+  .sf-foot { position: sticky; bottom: 0; z-index: 1; }
+}
+
+:is(.combater-tactic-help, .combater-turn-intent-help, .combater-loadout-help, .combater-minimal-parts-intro, .combater-intel-help) {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-divider);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Tactic */
+.combater-tactic-editor { display: grid; gap: var(--space-4); padding: var(--space-4); }
+.combater-tactic-choice-stack { display: grid; gap: var(--space-4); }
+.combater-tactic-choice { display: grid; gap: var(--space-2); min-width: 0; }
+.sf2e-combater-tactic-window .combater-pick-grid.is-compact { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); }
+/* The check sits beside the name, so the hint below it can use the whole width. */
+.sf-window.sf2e-combater-tactic-window .combater-pick-card { padding: 5px 8px 5px 7px; }
+.sf2e-combater-tactic-window .combater-pick-text strong { padding-right: 16px; }
+.sf2e-combater-tactic-window .combater-pick-text small { white-space: normal; }
+.combater-tactic-custom-card { justify-content: space-between; padding: 10px var(--space-3); }
+.combater-tactic-custom-copy { display: grid; gap: 2px; min-width: 0; }
+.combater-tactic-custom-fields { display: grid; gap: var(--space-3); }
+.combater-tactic-editor:not(.is-custom) .combater-tactic-custom-fields { display: none; }
+.combater-tactic-fieldset {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+.combater-tactic-fieldset legend { padding: 0 var(--space-1); color: var(--text-1); font-family: var(--font-heading); font-size: 14px; font-weight: 600; }
+.combater-tactic-slider { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 266px); gap: 10px; align-items: center; color: var(--text-1); }
+.combater-tactic-steps { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.combater-tactic-scale { display: flex; justify-content: space-between; width: min(266px, 100%); margin-left: auto; font-size: 12px; }
+/* On a line of its own above the buttons; the strip puts its quiet button first with order: -1. */
+.combater-tactic-scope { display: flex; order: -2; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.combater-tactic-scope-options { display: flex; flex-wrap: wrap; gap: 3px; }
+/* One value out of a few in a row: too small for a card, so only its box shows the pick. */
+:is(.combater-tactic-step, .combater-tactic-scope-option, .combater-intel-reveal-option) {
+  position: relative;
+  margin: 0;
+  cursor: pointer;
+
+  input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+  span {
+    display: grid;
+    place-items: center;
+    height: 26px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  &:hover span { border-color: var(--text-4); color: var(--text-1); }
+  input:checked + span { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-card); color: var(--text-1); }
+  input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
+}
+.combater-tactic-step span { font-family: var(--font-data); font-size: 12px; font-variant-numeric: tabular-nums; }
+.combater-tactic-step.is-mid span { border-color: var(--fill-planned); }
+:is(.combater-tactic-scope-option, .combater-intel-reveal-option) span { padding: 0 10px; font-size: 13px; }
+.combater-tactic-learned {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 var(--space-4) var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  header span { display: grid; gap: 2px; }
+  ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  li { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding-left: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-1); font-size: 13px; }
+  li > i { color: var(--text-2); font-size: 12px; }
+  b { font-family: var(--font-data); font-weight: 500; font-variant-numeric: tabular-nums; }
+}
+.combater-tactic-learned-empty { margin: 0; font-size: 13px; }
+
+/* Turn intent */
+.combater-turn-intent-list { display: grid; gap: 6px; padding: var(--space-3) var(--space-4); }
+.combater-turn-intent-decision { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding-right: var(--space-3); }
+.combater-turn-intent-decision.is-field { padding: 10px var(--space-3) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-panel); }
+.combater-turn-intent-option { flex: 1 1 auto; min-width: 0; }
+.combater-turn-intent-option.sf-check-row { gap: var(--space-3); padding: 9px 0 9px var(--space-3); cursor: pointer; }
+.combater-turn-intent-option :is(strong, small) { display: block; }
+.combater-turn-intent-lock { flex: 0 0 auto; }
+.combater-turn-intent-must { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+/* The padding is room for the focus ring, which the scroll area would clip. */
+.sf2e-combater-turn-intent-window .combater-pick-scroll { display: block; max-height: 220px; padding: 3px; }
+.sf2e-combater-turn-intent-window .combater-pick-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+/* Nothing is targeted, so there is nothing to lock: sunk like a disabled button, its text whole. */
+.sf2e-combater.sf-window .combater-turn-intent-decision:has(.sf-check:disabled) {
+  --sf-line: var(--border);
+  --sf-fill: var(--bg-raised);
+  cursor: default;
+
+  .combater-turn-intent-option { cursor: default; }
+  strong { color: var(--text-3); }
+}
+
+/* Loadout */
+.combater-loadout-body { display: grid; gap: var(--space-2); max-height: calc(100vh - 220px); overflow-y: auto; padding: var(--space-3) var(--space-4); }
+.combater-loadout-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2) 10px;
+  align-items: center;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+.combater-loadout-swap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.combater-loadout-swap > .fa-arrow-right { font-size: 12px; }
+.combater-loadout-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.combater-loadout-item img { width: 24px; height: 24px; border: 0; border-radius: var(--radius-sm); object-fit: cover; }
+.combater-loadout-item.is-held span { text-decoration: line-through; text-decoration-color: var(--text-4); }
+.combater-loadout-reasons { grid-column: 1 / -1; margin: 0; padding-left: 17px; font-size: 13px; line-height: 1.4; }
+
+/* Effect clock */
+.combater-effect-clock-body { display: grid; gap: var(--space-4); max-height: calc(100vh - 240px); overflow-y: auto; padding: var(--space-3) var(--space-4); }
+.combater-effect-clock-group { display: grid; gap: var(--space-2); }
+.combater-effect-clock-group h3 { margin: 0; border: 0; }
+.combater-effect-clock-group.is-attention h3 { color: var(--text-1); }
+/* The last column is as wide as its button, so the times line up where a row has none. */
+.combater-effect-clock-list { --sf-cols: 34px minmax(0, 1fr) minmax(120px, auto) 32px; }
+:is(.combater-effect-clock-list, .combater-minimal-parts-list) {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+
+  > :last-child { border-bottom: 0; }
+}
+.combater-effect-clock-icon { display: grid; place-items: center; width: 34px; height: 34px; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-raised); color: var(--text-2); }
+.combater-effect-clock-icon img { width: 100%; height: 100%; border: 0; object-fit: cover; }
+:is(.combater-effect-clock-copy, .combater-effect-clock-timing) { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+:is(.combater-effect-clock-copy, .combater-effect-clock-timing) span { color: var(--text-2); font-size: 13px; line-height: 1.35; }
+.combater-effect-clock-timing { text-align: right; }
+
+:is(.combater-loadout-body, .combater-effect-clock-body) .sf-empty { margin: 0; }
+
+/* Minimal parts */
+.combater-minimal-parts-list { margin: var(--space-3) var(--space-4); }
+.combater-minimal-part.sf-check-row { display: flex; gap: var(--space-3); margin: 0; padding: 7px var(--space-3); border-bottom: 1px solid var(--border-divider); cursor: pointer; }
+.combater-minimal-part:last-child { border-bottom: 0; }
+.combater-minimal-part:hover { background: var(--bg-callout); }
+.combater-minimal-part-text { display: grid; gap: 1px; min-width: 0; }
+
+@media (max-width: 560px) {
+  .combater-tactic-slider { grid-template-columns: 1fr; }
+  .combater-tactic-scale { width: 100%; }
+}
+@media (max-width: 500px) {
+  .combater-loadout-card { grid-template-columns: minmax(0, 1fr); }
+  .combater-effect-clock-list { --sf-cols: 34px minmax(0, 1fr); }
+  .combater-effect-clock-entry :is(.combater-effect-clock-timing, .combater-effect-clock-actions) { grid-column: 2; text-align: left; }
+}
+
+/* ---- Intel: its layout, and what the shared components leave to it ---- */
+/* The creatures scroll between the window's fixed top and its buttons. */
+.sf2e-combater.sf2e-combater-intel-window .window-content { display: flex; flex-direction: column; overflow: hidden; }
+.sf2e-combater-intel-window {
+  .combater-intel-shell { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; max-height: calc(100vh - 96px); overflow: hidden; }
+  .combater-intel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--space-4); scrollbar-width: thin; }
+  .combater-intel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--space-4); align-items: start; }
+  .combater-intel-shell.is-editable .combater-intel-grid { grid-template-columns: minmax(0, 1fr); }
+  .combater-intel-entry { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+  [data-intel-entry][hidden] { display: none; }
+  .combater-intel-empty { margin: var(--space-4); }
+
+  /* Recall Knowledge request: what the player asked. The rows that answer it are marked below. */
+  .combater-intel-request { grid-template-columns: 16px minmax(0, 1fr) auto; margin: var(--space-3) var(--space-4) 0; line-height: 1.4; }
+  .combater-intel-request-text { display: grid; gap: 2px; min-width: 0; }
+  .combater-intel-request-text span { color: var(--text-2); font-size: 13px; }
+  .combater-intel-request-chips { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+  .combater-intel-request-chip { padding: 0 10px; }
+  .combater-intel-request-chip:is(.rk-degree-criticalsuccess, .rk-degree-success) { border-color: var(--good); }
+  .combater-intel-request-chip:is(.rk-degree-failure, .rk-degree-criticalfailure) { border-color: var(--danger); }
+
+  /* Who learns the ticked facts: the whole party, or any characters (cards toggle). */
+  .combater-intel-audience { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-divider); }
+  .combater-intel-audience-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .combater-intel-audience-label { color: var(--text-1); font-weight: 600; white-space: nowrap; }
+  .combater-intel-audience-label i { margin-right: 4px; color: var(--text-2); font-size: 13px; }
+  .combater-intel-audience-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .combater-intel-audience-card { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); width: 100%; height: auto; min-height: 40px; padding: 5px 12px 5px 7px; font-family: var(--font-text); font-size: 14px; line-height: 1.2; text-align: left; }
+  .combater-intel-audience-card img,
+  .combater-intel-audience-icon { flex: none; width: 28px; height: 28px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-raised); object-fit: cover; }
+  .combater-intel-audience-icon { display: grid; place-items: center; color: var(--text-2); font-size: 13px; }
+  .combater-intel-audience-name { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .combater-intel-audience-count { flex: none; min-width: 20px; padding: 2px 5px; border-radius: var(--radius-sm); background: var(--bg-raised); color: var(--text-2); font-family: var(--font-data); font-size: 12px; line-height: 1.2; text-align: center; }
+  .combater-intel-audience-check { flex: none; color: var(--accent); font-size: 12px; }
+
+  /* Known creatures journal: filter by text and by trait. */
+  .combater-intel-search { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4) 0; }
+  .combater-intel-search > i { top: calc(var(--space-3) + 16px); left: calc(var(--space-4) + 10px); }
+  .combater-intel-search .sf-input { flex: 1; min-width: 0; }
+  .combater-intel-search small { flex: none; white-space: nowrap; }
+  .combater-intel-trait-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: var(--space-2) var(--space-4) 0; }
+  .combater-intel-trait-filter span { color: var(--text-2); font-family: var(--font-data); font-size: 12px; }
+
+  /* The creature: read-only, its picture opens the portrait and its name the description. */
+  .combater-intel-target-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-panel); }
+  :is(.combater-intel-img, .combater-intel-img-placeholder) { flex: none; width: 48px; height: 48px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-raised); object-fit: cover; }
+  .combater-intel-img-placeholder { display: grid; place-items: center; font-size: 18px; }
+  .combater-intel-img[data-intel-portrait] { cursor: zoom-in; }
+  .combater-intel-target-text { display: grid; flex: 1 1 160px; gap: 4px; min-width: 0; }
+  .combater-intel-target-text h3 { margin: 0; border: 0; color: var(--text-1); font-family: var(--font-heading); font-size: 18px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+  .combater-intel-name-link { height: auto; margin: 0; padding: 3px 12px 3px 8px; font: inherit; text-align: left; white-space: normal; }
+  .combater-intel-progress-label { font-size: 13px; }
+  .combater-intel-meter { width: 180px; max-width: 100%; }
+  .combater-intel-meter > span { transition: width var(--motion-fast) var(--ease-out); }
+  .combater-intel-reveal-switch { display: inline-flex; gap: 3px; }
+
+  /* Who knows what: characters across, known facts down. */
+  .combater-intel-who {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+
+    > summary { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); cursor: pointer; list-style: none; }
+    > summary::-webkit-details-marker { display: none; }
+    > summary i { color: var(--text-2); font-size: 13px; }
+    > summary .combater-intel-who-chevron { margin-left: auto; font-size: 12px; transition: transform var(--motion-fast) var(--ease-out); }
+    &[open] .combater-intel-who-chevron { transform: rotate(180deg); }
+  }
+  .combater-intel-who-count { font-size: 13px; }
+  .combater-intel-who-scroll { max-height: 260px; overflow: auto; padding: 0 var(--space-3) var(--space-2); scrollbar-width: thin; }
+  .combater-intel-who-empty { margin: 0; padding: 0 var(--space-3) var(--space-2); }
+  .combater-intel-who-table {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-collapse: collapse;
+    background: none;
+    font-size: 13px;
+
+    :is(thead, tbody, tr) { border: 0; background: none; }
+    :is(th, td) { padding: 4px; border: 0; border-bottom: 1px solid var(--border-divider); background: none; color: var(--text-1); text-align: center; text-shadow: none; }
+    thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-panel); vertical-align: bottom; }
+    thead img { display: block; width: 28px; height: 28px; margin: 0 auto 3px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); object-fit: cover; }
+    tbody th[scope="row"] { max-width: 200px; overflow: hidden; font-weight: 400; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+    .combater-intel-who-group th { padding-top: var(--space-2); color: var(--text-2); font-family: var(--font-data); font-size: 12px; font-weight: 500; letter-spacing: 0.1em; text-align: left; text-transform: uppercase; }
+    td.is-party { color: var(--text-2); }
+    td.is-own { color: var(--good); }
+    td.is-false { color: var(--danger); }
+  }
+  .combater-intel-who-name { display: block; max-width: 72px; margin: 0 auto; overflow: hidden; color: var(--text-2); font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  .combater-intel-who-false { margin-left: 4px; padding: 0 5px; border: 1px solid var(--danger); border-radius: var(--radius-sm); font-size: 12px; }
+
+  /* The GM's editor: one row per category, its mark the switch for every fact in it. */
+  .combater-intel-editor { display: grid; gap: var(--space-3); }
+  :is(.combater-intel-category-list, .combater-intel-revealed:has(> .sf-row)) { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); }
+  .combater-intel-category-list .combater-intel-category {
+    display: grid;
+    grid-template-columns: 126px minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-3);
+    align-items: center;
+    padding: 7px var(--space-3);
+    border-top: 1px solid var(--border-divider);
+    background: var(--bg-panel);
+
+    &:first-child { border-top: 0; }
+    /* What the player asked about, like the selected row of a list. */
+    &.is-requested { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-card); box-shadow: inset 3px 0 0 var(--accent); }
+  }
+  .combater-intel-category input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; }
+  .combater-intel-category-head { display: flex; align-items: center; gap: var(--space-2); }
+  .combater-intel-category-text { display: grid; gap: 4px; min-width: 0; }
+  .combater-intel-category-text strong { color: var(--text-2); line-height: 1.2; overflow-wrap: anywhere; }
+  .combater-intel-category-text small { font-size: 12px; }
+  .combater-intel-requested-tag { color: var(--text-1); }
+  .combater-intel-requested-tag i { color: var(--accent); }
+  .combater-intel-category-mark { --sf-line: var(--fill-planned); }
+  .combater-intel-category-mark .fa-plus { visibility: hidden; }
+  .is-known .combater-intel-category-mark {
+    --sf-line: var(--accent);
+    --sf-fill: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-card);
+
+    i { color: var(--accent); }
+  }
+
+  :is(.combater-intel-facts, .combater-intel-revealed-section ul) { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+  /* A fact can be a whole sentence, so its chip grows with the text. */
+  :is(.combater-intel-fact, .combater-intel-false-chip, .combater-intel-revealed-section li) { max-width: 100%; height: auto; min-height: 26px; margin: 0; padding: 3px 9px; font-size: 13px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
+  .combater-intel-fact {
+    padding-left: var(--space-2);
+    cursor: pointer;
+
+    &:hover { border-color: var(--text-4); }
+    &:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+    &.is-none [data-intel-fact-label] { font-style: italic; }
+    /* Known to the whole party: ticked and locked while a character is the audience. */
+    &.is-party-known { border-color: var(--border-strong); cursor: default; }
+  }
+  .combater-intel-fact-mark { display: inline-grid; place-items: center; width: 14px; color: var(--text-2); font-size: 12px; }
+  .combater-intel-fact.is-known:not(.is-party-known) .combater-intel-fact-mark { color: var(--good); }
+
+  /* A planted false fact stands beside the real ones; dashed until players can see it. */
+  .combater-intel-false-chip { gap: 4px; padding: 1px 3px 1px 9px; }
+  .combater-intel-false-chip.is-prepared { border-style: dashed; }
+  .combater-intel-false-chip [data-intel-false-chip-label] { margin: 0 2px; }
+  .combater-intel-toggle-false.is-revealed i { color: var(--accent); }
+  .combater-intel-false-draft {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px dashed var(--danger);
+    border-radius: var(--radius-sm);
+    background: var(--bg-callout);
+    font-size: 13px;
+
+    &[hidden] { display: none; }
+    .sf-select { flex: 1 1 180px; }
+  }
+  .combater-intel-false-draft-label { color: var(--text-1); }
+  .combater-intel-false-draft-label i { margin-right: 4px; color: var(--danger); font-size: 12px; }
+  .combater-intel-false-value { display: inline-flex; align-items: center; gap: 6px; }
+  .combater-intel-false-value .sf-input { width: 60px; font-family: var(--font-data); }
+  .combater-intel-false-value .sf-input[aria-invalid="true"] { border-color: var(--danger); outline: 1px solid var(--danger); outline-offset: 0; }
+
+  /* Details: the GM's free-text notes, revealed to players with their own tick. */
+  .combater-intel-category-list .combater-intel-details,
+  .combater-intel-details .combater-intel-category-head { align-items: start; }
+  .combater-intel-details .combater-intel-category-text { padding-top: 4px; }
+  .combater-intel-details-text { grid-column: 2 / -1; height: auto; min-height: 64px; margin: 0; padding: 6px 10px; line-height: 1.4; resize: vertical; }
+  .combater-intel-details-note { margin: 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  .combater-intel-entry-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+  /* What players see: the known topics only. */
+  .combater-intel-revealed { --sf-cols: 94px minmax(0, 1fr); }
+  .combater-intel-revealed > :last-child { border-bottom: 0; }
+  .combater-intel-unknown { margin: 0; }
+  .combater-intel-unknown i { font-size: 18px; }
+  /* Small capitals by the font and not by text-transform, which would change the text itself for a
+     screen reader or a copy. Their size is that of the category titles in the GM's editor. */
+  .combater-intel-revealed-section h4 { margin: 0; border: 0; color: var(--text-2); font-family: var(--font-data); font-size: 17px; font-variant-caps: all-small-caps; font-weight: 500; letter-spacing: 0.07em; line-height: 1; }
+
+  .combater-intel-ability-details { grid-column: 1 / -1; padding: 10px var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-callout); color: var(--text-1); }
+  .combater-intel-ability-details > strong { display: block; margin-bottom: 4px; }
+  .combater-intel-ability-description { max-height: 220px; overflow-y: auto; line-height: 1.45; scrollbar-width: thin; }
+  .combater-intel-ability-description p { margin: 0 0 6px; }
+  .combater-intel-creature-description { max-height: 240px; padding: 10px var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-callout); }
+}
+/* Highest or lowest of its kind: neither good nor bad, whatever the chip says. */
+.sf2e-combater-intel-window .sf-state > i.combater-intel-extreme { color: var(--text-2); }
+/* Buttons that sit inside a chip or a row's title, smaller than the shared icon button. */
+.sf2e-combater-intel-window .sf-btn:is(.combater-intel-info, .combater-intel-toggle-false, .combater-intel-remove-false) { --sf-cut: 5px; width: 22px; height: 22px; }
+.sf2e-combater-intel-window .sf-btn.combater-intel-info { margin: -2px -6px -2px 0; }
+.sf2e-combater-intel-window .sf-btn.combater-intel-info.is-open { --sf-line: var(--accent); --sf-fill: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-card); }
+.sf2e-combater-intel-window .sf-btn.combater-intel-category-mark { --sf-cut: 5px; flex: none; width: 22px; height: 22px; }
+
+@media (max-width: 560px) {
+  .sf2e-combater-intel-window .combater-intel-category-list .combater-intel-category { grid-template-columns: minmax(0, 1fr) auto; }
+  .sf2e-combater-intel-window .combater-intel-category-list .combater-intel-facts { grid-row: 2; grid-column: 1 / -1; }
+  .sf2e-combater-intel-window .combater-intel-details-text { grid-column: 1 / -1; }
+}
+
+/* ---- Ready dialog: action cards with art, MAP cards with real bonuses ---- */
+.sf2e-combater-ready-dialog .combater-ready-form { display: grid; gap: 14px; }
+.sf2e-combater-ready-dialog .combater-ready-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.sf2e-combater-ready-dialog .combater-ready-group > legend { margin-bottom: 8px; padding: 0; }
+.sf2e-combater-ready-dialog .combater-ready-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+.sf2e-combater-ready-dialog .combater-ready-cards.is-scroll { max-height: 214px; overflow-y: auto; padding: 3px; }
+.sf2e-combater-ready-dialog .combater-ready-card { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 9px; min-width: 0; }
+.sf2e-combater-ready-dialog .combater-ready-card-art { display: grid; place-items: center; width: 38px; height: 38px; overflow: hidden; font-size: 16px; }
+.sf2e-combater-ready-dialog .combater-ready-card-art img { width: 100%; height: 100%; border: 0; object-fit: cover; }
+.sf2e-combater-ready-dialog .combater-ready-card-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.25; }
+.sf2e-combater-ready-dialog .combater-ready-card-text strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.2; }
+.sf2e-combater-ready-dialog .combater-ready-card-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf2e-combater-ready-dialog .combater-ready-maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.sf2e-combater-ready-dialog .combater-ready-map { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; line-height: 1.25; }
+.sf2e-combater-ready-dialog .combater-ready-map strong { font-family: var(--font-data); font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sf2e-combater-ready-dialog .combater-ready-map span { font-size: 13px; }
+.sf2e-combater-ready-dialog .combater-ready-map small { color: var(--text-2); font-size: 12px; }
+
+/* ---- Shared card picker (dialogs and windows): its layout; the card look is with the dialogs above ---- */
+.combater-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; min-width: 0; }
+.combater-pick-grid.is-compact { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+.combater-pick-card { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; }
+.combater-pick-card[hidden] { display: none; }
+.combater-pick-art { display: grid; place-items: center; width: 34px; height: 34px; overflow: hidden; font-size: 15px; }
+.combater-pick-art img { width: 100%; height: 100%; border: 0; object-fit: cover; }
+.combater-pick-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.25; }
+.combater-pick-text strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.combater-pick-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combater-pick-scroll { max-height: 260px; overflow-y: auto; padding: 1px; scrollbar-width: thin; }
+
+/* ---- Recall Knowledge outcome: the GM's verdict ---- */
+.sf2e-combater-rk-verdict { display: grid; gap: 12px; font-size: 14px; }
+.sf2e-combater-rk-verdict .sf-tile { align-content: start; text-align: center; }
+.sf2e-combater-rk-verdict .rk-who { display: flex; align-items: center; gap: 12px; }
+.sf2e-combater-rk-verdict .rk-who-text { display: grid; flex: 1; gap: 6px; min-width: 0; }
+.sf2e-combater-rk-verdict .rk-who-text strong { font-family: var(--font-heading); font-size: 16px; font-weight: 600; }
+.sf2e-combater-rk-verdict .rk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sf2e-combater-rk-verdict .rk-dc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+.sf2e-combater-rk-verdict .rk-dc-cards span { line-height: 1.3; }
+.sf2e-combater-rk-verdict .rk-section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.sf2e-combater-rk-verdict .rk-checks { display: grid; gap: 6px; max-height: 330px; overflow-y: auto; }
+.sf2e-combater-rk-verdict .rk-check { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 310px); align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-callout); }
+.sf2e-combater-rk-verdict .rk-check-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; min-width: 0; }
+.sf2e-combater-rk-verdict .rk-check-name strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sf2e-combater-rk-verdict .rk-check-total { font-family: var(--font-data); text-align: right; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.sf2e-combater-rk-verdict .rk-check-total b { font-size: 18px; font-weight: 500; }
+.sf2e-combater-rk-verdict .rk-check-total small { display: block; color: var(--text-2); font-size: 12px; }
+.sf2e-combater-rk-verdict .rk-check-dcs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.sf2e-combater-rk-verdict .rk-other summary { color: var(--text-2); cursor: default; list-style: none; }
+.sf2e-combater-rk-verdict .rk-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Recall Knowledge question: one card per question, with what it reveals. */
+.sf2e-combater-rk-question .rk-question-head { display: flex; align-items: center; gap: 12px; }
+.sf2e-combater-rk-question .rk-question-head > i { width: 24px; color: var(--text-2); font-size: 20px; text-align: center; }
+.sf2e-combater-rk-question .rk-question-head :is(strong, span) { display: block; line-height: 1.35; }
+.sf2e-combater.sf-window.sf2e-combater-rk-question .form-footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+
+  .rk-question-option {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    align-content: center;
+    justify-items: start;
+    gap: 3px 8px;
+    height: auto;
+    min-height: 52px;
+    padding: 9px 12px;
+    line-height: 1.25;
+    text-align: left;
+    white-space: normal;
+  }
+  .rk-question-option > i { grid-row: 1 / span 2; justify-self: center; margin: 0; font-size: 15px; }
+  .rk-question-option > span { font-weight: 600; }
+  .rk-question-option.is-known { --sf-line: var(--border); --sf-fill: var(--bg-raised); color: var(--text-3); }
+  .rk-question-option.is-known i { color: inherit; }
+  [data-action="cancel"] { grid-column: 1 / -1; justify-self: end; }
+}
+.sf2e-combater-rk-question .rk-question-reveals { grid-column: 2; color: var(--text-2); font-size: 12px; font-weight: 400; }
+.sf2e-combater-rk-question .is-known .rk-question-reveals { color: inherit; }
+/* ---- Panel buttons. .sf-btn draws them in every state; here is only what the panel asks of them:
+   their size, their place, and which line says "now" or "waiting for you". ---- */
+.sf2e-combater .combater-shell {
+  /* What runs next, and a menu or row of tools that is open */
+  .sf-btn:is(.combater-quick-step.is-next, [aria-expanded="true"]),
+  .is-current > .sf-btn.combater-chip {
+    &,
+    &:hover:not(:disabled) { --sf-line: var(--accent); --sf-fill: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-card); }
+    > i { color: var(--accent); }
+  }
+  /* The step can't run until this is chosen */
+  .sf-btn:is(.is-needed, .needs-choice, .needs-configuration):not(:disabled) {
+    &,
+    &:hover:not(:disabled) { --sf-line: var(--pending); --sf-fill: var(--bg-card); }
+    > i { color: var(--pending); }
+  }
+  /* Loadout and Clock say there is something to see. They are not options that are on. */
+  .sf-btn:is(.combater-header-loadout, .combater-header-clock).is-active { --sf-line: var(--border-strong); --sf-fill: var(--bg-card); i { color: var(--text-2); } }
+  .status-done > .sf-btn.combater-chip,
+  .sf-btn.combater-quick-step.is-done { --sf-line: var(--border); --sf-fill: var(--bg-raised); color: var(--text-3); }
+
+  /* An icon button has no fill to lift, so a dimmed icon is what tells blocked from ready */
+  .sf-btn:disabled > i { opacity: 0.45; }
+
+  /* A label that can be cut short clips at its line box, so the line leaves room for descenders */
+  .sf-btn:is(.combater-run-next, .combater-header-tactic, .combater-alt-promote, .combater-sustained-name, .combater-profile-toggle, .combater-upcoming-turn) { line-height: 1.4; }
+
+  /* Turn: End turn and its menu, readied action, delay */
+  .sf-btn.combater-turn-button { flex: 0 0 auto; gap: 6px; height: 30px; padding: 0 11px 0 9px; font-size: 13px; }
+  .sf-btn.combater-turn-button.is-icon { width: 28px; padding: 0; }
+  .combater-turn-menu .sf-btn {
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    height: auto;
+    min-height: 30px;
+    padding: 7px 14px 7px 9px;
+    font-size: 13px;
+    line-height: 1.3;
+    text-align: left;
+    white-space: normal;
+
+    & + .sf-btn { margin-top: 4px; }
+    > i { width: 14px; margin-top: 2px; }
+  }
+
+  /* Turn order */
+  .sf-btn.combater-upcoming-turn { gap: 6px; max-width: 264px; min-width: 0; padding: 2px 12px 2px 3px; }
+  .sf-btn.combater-upcoming-turn.is-leaving { position: absolute; pointer-events: none; }
+
+  /* Plan setup and its menu */
+  .sf-btn.combater-profile-toggle { height: 26px; gap: 6px; }
+  .combater-profile-menu .sf-btn { display: flex; width: 100%; height: auto; min-height: 30px; justify-content: flex-start; & + .sf-btn { margin-top: 4px; } }
+  .sf-btn.combater-header-tactic { max-width: min(220px, 42vw); min-height: 28px; }
+  .combater-profile-menu .sf-btn.combater-header-tactic { max-width: none; }
+
+  /* Toolbar and status line */
+  .combater-header-alternatives .sf-btn { width: 26px; height: 30px; }
+  .combater-plan-toolbar .sf-btn:is(.combater-header-autofill, .combater-header-browse) { gap: 7px; padding: 0 12px 0 10px; font-size: 13px; }
+  .sf-btn.combater-plan-why-toggle,
+  .sf-btn.combater-utility-button { width: 30px; }
+  .sf-btn.combater-header-clock { flex: 0 0 auto; margin-left: auto; gap: 6px; }
+  .combater-action-tracker .sf-btn { flex: 0 0 auto; height: 26px; }
+  .sf-btn.combater-tracker-reaction-list { width: 33px; }
+
+  /* A step: its body opens the item, the tools beside it act on the step */
+  .sf-btn.combater-chip {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 32px;
+    height: auto;
+    gap: 6px;
+    padding: 2px 9px 2px 4px;
+    font-size: 12px;
+    line-height: 1.25;
+    text-align: left;
+    white-space: normal;
+  }
+  .combater-plan-strip .sf-btn.combater-chip { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; justify-content: normal; }
+  .combater-plan-strip .sf-btn.combater-chip:has(> .combater-step-number) { grid-template-columns: auto auto minmax(0, 1fr); }
+  .status-done > .sf-btn.combater-chip { min-height: 28px; }
+  .sf-btn.combater-chip-tool { flex: 0 0 auto; height: 28px; }
+  .sf-btn.combater-chip-tool.is-icon { width: 28px; }
+  .sf-btn.combater-chip-tool.is-small { gap: 6px; padding: 0 10px 0 8px; font-size: 12px; }
+  .sf-btn.combater-map-cycle.has-bonus { flex-direction: column; align-items: flex-end; gap: 0; min-width: 42px; height: auto; min-height: 28px; padding: 2px 9px 2px 6px; line-height: 1.05; }
+  .combater-map-cycle .combater-attack-bonus { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* What became of a step sits in its title line */
+  .sf-state.combater-exec-badge { gap: 5px; height: 18px; padding: 0 7px 0 5px; font-size: 12px; }
+  .sf-btn.combater-alt-promote { max-width: 100%; min-width: 0; font-size: 14px; }
+  .sf-btn.combater-alt-promote span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Buttons inside a line of text or a list row: the line keeps its height */
+  .sf-btn.combater-shared-target-name { height: 22px; margin-block: -4px; font-size: 12px; }
+  .sf-btn.combater-sustained-name { display: block; width: 100%; font-size: 14px; text-align: left; }
+  .sf-btn.combater-run { flex: 0 0 auto; width: 28px; height: 28px; }
+
+  /* Footer */
+  .combater-run-row .sf-btn { gap: 7px; padding: 0 13px 0 11px; font-size: 13px; }
+  .sf-btn:is(.combater-run-next, .combater-run-all) { height: 36px; }
+  .sf-btn:is(.combater-run-clear, .combater-run-undo-clear) { height: 34px; }
+  .sf-btn:is(.combater-run-next, .combater-run-undo-clear) { flex: 1 1 auto; min-width: 0; }
+  .sf-btn:is(.combater-run-all, .combater-run-clear) { flex: 0 0 auto; }
+  .sf-btn.combater-run-reset { height: 22px; gap: 6px; padding: 0 10px 0 8px; font-size: 12px; }
+  .sf-btn.combater-plan-preference-button { height: 24px; }
+  .sf-btn.combater-record-turn-button { width: 22px; height: 22px; }
+
+  /* Minimal bar */
+  .combater-quick-tools .sf-btn.is-icon { width: 29px; height: 28px; }
+  &.is-minimal {
+    .sf-btn:is(.combater-minimal-tool, .combater-minimal-expand) { width: 30px; height: 30px; }
+    /* The bar is see-through and lies on the map, so its icon buttons keep a surface */
+    .sf-btn:is(.combater-minimal-tool, .combater-minimal-expand):not(:hover, [aria-expanded="true"], .is-active) { --sf-line: var(--border-strong); --sf-fill: var(--bg-panel); }
+    .sf-btn.combater-minimal-expand { grid-area: expand; }
+    .combater-minimal-cycle .sf-btn { width: 20px; height: 28px; }
+    .sf-btn.combater-quick-step { flex: 0 0 auto; width: 34px; height: 34px; }
+    .combater-readied .sf-btn,
+    .combater-turn-controls.is-delayed .sf-btn { height: 26px; font-size: 12px; }
+    .combater-readied .sf-btn,
+    .combater-turn-controls.is-delayed .sf-btn { gap: 5px; padding: 0 9px 0 7px; }
+    .combater-readied .sf-btn.is-icon { width: 26px; padding: 0; }
+    .sf-btn.combater-tracker-quickened { width: 30px; padding: 0; }
+    .sf-btn.combater-upcoming-turn { flex-shrink: 0; width: 34px; height: 34px; padding: 0; }
+    .sf-btn.combater-upcoming-turn.is-following { width: 26px; opacity: 0.85; &:not(:hover) { --sf-line: transparent; --sf-fill: transparent; } }
+    .sf-btn.combater-upcoming-turn.is-following:hover { opacity: 1; }
+  }
+}
+
+/* Actions and reaction in Foundry's combat tracker (setting), in the row's controls. They read as part
+   of the row: its own text colour, dimmed once spent. */
+.sf2e-combater-tracker-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: 2px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  line-height: 1;
+}
+.sf2e-combater-tracker-actions .combater-tracker-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+.sf2e-combater-tracker-actions .combater-tracker-pip,
+.sf2e-combater-tracker-actions .combater-tracker-reaction {
+  display: inline-grid;
+  place-items: center;
+  min-width: 0;
+  height: 18px;
+}
+/* Diamonds overlap a little so a fourth (quickened) still fits beside the row's controls. */
+.sf2e-combater-tracker-actions .combater-tracker-pip + .combater-tracker-pip { margin-inline-start: -3px; }
+.sf2e-combater-tracker-actions .action-glyph {
+  font-family: "Pathfinder2eActions", sans-serif;
+  font-size: 15px;
+  font-weight: normal;
+  letter-spacing: 0;
+  line-height: 1;
+}
+.sf2e-combater-tracker-actions .combater-tracker-pip.is-quickened { color: var(--color-text-accent); }
+.sf2e-combater-tracker-actions .combater-tracker-pip.is-spent,
+.sf2e-combater-tracker-actions .combater-tracker-reaction.is-used { opacity: 0.35; }
+.sf2e-combater-tracker-actions .combater-tracker-reaction.is-blocked { color: var(--color-level-error); }
+.sf2e-combater-tracker-actions .is-editable { cursor: pointer; }
+.sf2e-combater-tracker-actions .combater-tracker-pips.is-editable:hover .combater-tracker-pip,
+.sf2e-combater-tracker-actions .combater-tracker-reaction.is-editable:hover {
+  text-shadow: 0 0 6px currentColor;
+  opacity: 1;
+}
+/* Next-turn forecast (not this creature's turn): quieter than the turn being played. */
+.sf2e-combater-tracker-actions .combater-tracker-pips.is-forecast .combater-tracker-pip:not(.is-quickened, .is-spent) { color: var(--color-text-secondary); }
+/* The row never wraps the glyphs onto a second line; conditions live in the tooltip. */
+.sf2e-combater-tracker-actions,
+.sf2e-combater-tracker-actions .combater-tracker-pips { flex-wrap: nowrap; white-space: nowrap; }
+/* Tooltip (rendered in Foundry's #tooltip). */
+.combater-tracker-tip { display: grid; gap: 4px; max-width: 260px; text-align: start; }
+.combater-tracker-tip-condition { display: flex; align-items: center; gap: 8px; }
+.combater-tracker-tip-condition.is-pending { opacity: 0.75; }
+.combater-tracker-tip-icon { position: relative; display: inline-grid; flex: 0 0 auto; width: 20px; height: 20px; }
+.combater-tracker-tip-icon img { width: 20px; height: 20px; border: 0; border-radius: 4px; }
+.combater-tracker-tip-value {
+  position: absolute; right: -5px; bottom: -4px; min-width: 13px; padding: 0 2px; border-radius: 2px;
+  background: var(--color-cool-5); color: var(--color-light-1); font-size: 12px; font-weight: 700; line-height: 13px; text-align: center;
+}
+.combater-tracker-tip-hint { opacity: 0.75; font-size: var(--font-size-12); }
+
+/* Reaction card: the shared card's shell around one row per creature that can answer, or around
+   an aura's own row, checks and targets. */
+article.sf2e-combater-reaction-card {
+  .combater-reaction-sentence { display: flex; align-items: baseline; gap: 8px; }
+  .combater-reaction-sentence > i { flex: none; color: var(--text-2); font-size: 12px; }
+  .combater-reaction-sentence > span:first-of-type { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .combater-reaction-round { flex: none; color: var(--text-2); font-family: var(--font-data); font-size: 12px; }
+
+  .combater-reaction-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 10px; align-items: start; padding-top: 10px; border-top: 1px solid var(--border); }
+  .combater-reaction-portrait { width: 34px; height: 34px; background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); object-fit: cover; object-position: top; }
+  .combater-reaction-portrait.is-empty { display: grid; place-items: center; color: var(--text-2); font-size: 14px; }
+  .combater-reaction-body { display: grid; gap: 10px; min-width: 0; }
+  .combater-reaction-who { margin-bottom: -8px; color: var(--text-2); font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; }
+
+  .combater-reaction-option { display: grid; gap: 8px; min-width: 0; }
+  .combater-reaction-option + .combater-reaction-option { padding-top: 10px; border-top: 1px dashed var(--border-dashed); }
+  .combater-reaction-text { display: grid; gap: 4px; min-width: 0; }
+  .combater-reaction-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .combater-reaction-title strong { min-width: 0; color: var(--text-1); font-family: var(--font-heading); font-size: 15px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+  .combater-reaction-target { display: inline-flex; align-items: baseline; gap: 5px; color: var(--text-2); font-size: 13px; }
+  .combater-reaction-target i { font-size: 10px; }
+  .combater-reaction-note { color: var(--text-1); }
+  .combater-reaction-trigger { color: var(--text-2); font-size: 13px; }
+
+  .combater-reaction-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* A weapon's name may be longer than the card is wide. */
+  .sf-btn.combater-reaction-chip { max-width: 100%; height: auto; min-height: 28px; padding-block: 5px; line-height: 1.25; text-align: left; white-space: normal; }
+  .sf-btn.combater-reaction-chip[aria-pressed="true"] { --sf-line: var(--accent); --sf-fill: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-card); }
+  .combater-reaction-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .combater-reaction-use { flex: 1 1 auto; }
+
+  /* A list asked for by hand: one compact line per reaction, its Use button at the end. */
+  &[data-manual] .combater-reaction-option { grid-template: "text use" auto "pick pick" auto / minmax(0, 1fr) auto; align-items: center; row-gap: 0; }
+  &[data-manual] .combater-reaction-text { grid-area: text; }
+  &[data-manual] .combater-reaction-option > .combater-reaction-actions { grid-area: use; }
+  &[data-manual] :is(.combater-reaction-chips, .combater-reaction-strike) { grid-area: pick; margin-top: 8px; }
+
+  /* A settled row: who, and what became of the offer. */
+  .combater-reaction-row:not([data-state="pending"]) { grid-template-columns: 28px minmax(0, 1fr); align-items: center; }
+  .combater-reaction-row:not([data-state="pending"]) .combater-reaction-portrait { width: 28px; height: 28px; font-size: 12px; }
+  .combater-reaction-row:not([data-state="pending"]) .combater-reaction-body { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .combater-reaction-row:not([data-state="pending"]) .combater-reaction-who { margin: 0; }
+  .combater-reaction-used-name { color: var(--text-1); overflow-wrap: anywhere; }
+
+  .combater-aura-radius { color: var(--text-2); font-family: var(--font-data); font-size: 13px; }
+  .combater-aura-rolls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--text-1); }
+  .combater-aura-targets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .combater-aura-target { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 8px 3px 3px; background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text-1); font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; }
+  .combater-aura-target img { flex: none; width: 20px; height: 20px; border: 0; border-radius: 2px; object-fit: cover; object-position: top; }
+  .combater-aura-target.is-empty { padding-left: 8px; }
+  .combater-aura-target.is-empty i { color: var(--text-2); font-size: 11px; }
+}
+
+/* Module settings: a component's name stays on one line (Foundry gives the label a third of the row). */
+.form-group:has(> .form-fields [name^="sf2e-combater.component"]) > label {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+.form-group:has(> .form-fields [name^="sf2e-combater.component"]) > .form-fields {
+  flex: 0 0 auto;
+}
+
+/* SF2e: the battery recharge button in the character sheet inventory. */
+#sf2e-combater-battery-recharge i { pointer-events: auto; }

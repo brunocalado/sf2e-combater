@@ -1,0 +1,331 @@
+<div class="combater-intel-shell {{#if editable}}is-editable{{else}}is-readonly{{/if}}">
+  <p class="combater-intel-help">{{help}}</p>
+  {{#with request}}
+    <div class="combater-intel-request sf-callout is-pending">
+      <i class="fa-solid fa-brain" aria-hidden="true"></i>
+      <div class="combater-intel-request-text">
+        <strong>{{title}}</strong>
+        <span>{{hint}}</span>
+      </div>
+      <span class="combater-intel-request-chips">
+        {{#if outcome}}<span class="combater-intel-request-chip sf-state rk-degree-{{outcome}}">{{outcomeLabel}}</span>{{/if}}
+        <span class="combater-intel-request-chip sf-state is-sunk">{{attemptLabel}}</span>
+      </span>
+    </div>
+  {{/with}}
+  {{#with audience}}
+    <section class="combater-intel-audience">
+      <header class="combater-intel-audience-head">
+        <span class="combater-intel-audience-label"><i class="fa-solid fa-user-group" aria-hidden="true"></i> {{label}}</span>
+        <button type="button" class="combater-intel-share-known sf-btn is-small" data-intel-share-known data-tooltip="{{shareHint}}"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> {{shareLabel}}</button>
+      </header>
+      <div class="combater-intel-audience-cards" role="group" aria-label="{{label}}">
+        {{#each options}}
+          <button type="button" class="combater-intel-audience-card {{#if selected}}is-selected{{/if}} {{#if isParty}}is-party{{/if}}" data-intel-audience-card="{{id}}" aria-pressed="{{#if selected}}true{{else}}false{{/if}}"{{#if countLabel}} data-tooltip="{{countLabel}}"{{/if}}>
+            {{#if isParty}}<span class="combater-intel-audience-icon"><i class="fa-solid fa-users" aria-hidden="true"></i></span>{{else}}{{#if img}}<img src="{{img}}" alt="">{{else}}<span class="combater-intel-audience-icon"><i class="fa-solid fa-user" aria-hidden="true"></i></span>{{/if}}{{/if}}
+            <span class="combater-intel-audience-name">{{label}}</span>
+            {{#if count}}<span class="combater-intel-audience-count">{{count}}</span>{{/if}}
+            {{#if selected}}<i class="fa-solid fa-check combater-intel-audience-check" aria-hidden="true"></i>{{/if}}
+          </button>
+        {{/each}}
+      </div>
+      <small class="combater-intel-audience-hint">{{hint}}</small>
+    </section>
+  {{/with}}
+
+  {{#with search}}
+    <label class="combater-intel-search sf-search">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input type="search" class="sf-input" data-intel-search placeholder="{{placeholder}}" aria-label="{{placeholder}}">
+      <small data-intel-search-count>{{countLabel}}</small>
+    </label>
+    {{#if traits.length}}
+      <div class="combater-intel-trait-filters" role="group" aria-label="{{traitsLabel}}">
+        {{#each traits}}
+          <button type="button" class="combater-intel-trait-filter sf-btn is-small" data-intel-trait-filter="{{id}}" aria-pressed="false">{{label}} <span>{{count}}</span></button>
+        {{/each}}
+      </div>
+    {{/if}}
+  {{/with}}
+  {{#if hasEntries}}
+    <form class="combater-intel-body" data-intel-form>
+      <div class="combater-intel-grid">
+        {{#each entries}}
+          <article class="combater-intel-entry {{#if hasRevealed}}has-revealed{{/if}}" data-intel-entry data-intel-entry-index="{{index}}"{{#if searchText}} data-intel-search-text="{{searchText}}" data-intel-traits="{{traitKeys}}"{{/if}}>
+            <header class="combater-intel-target-head">
+              {{#if img}}
+                <img class="combater-intel-img" src="{{img}}" alt=""{{#if portrait}} data-intel-portrait data-tooltip="{{@root.portraitTooltip}}"{{/if}}>
+              {{else}}
+                <span class="combater-intel-img-placeholder"><i class="fa-solid fa-user-secret"></i></span>
+              {{/if}}
+              <div class="combater-intel-target-text">
+                <h3>{{#if description}}<button type="button" class="combater-intel-name-link sf-btn is-quiet" data-intel-description aria-expanded="false" data-tooltip="{{@root.descriptionTooltip}}">{{name}} <i class="fa-solid fa-book-open" aria-hidden="true"></i></button>{{else}}{{name}}{{/if}}</h3>
+                <span
+                  class="combater-intel-progress-label"
+                  data-intel-status
+                  data-intel-progress-template="{{progressTemplate}}"
+                  data-intel-total="{{progressTotal}}"
+                >{{progressLabel}}</span>
+                <span class="combater-intel-meter sf-meter" aria-hidden="true"><span data-intel-meter style="width: {{progressPercent}}%"></span></span>
+              </div>
+              {{#if ../editable}}
+                <div class="combater-intel-reveal-switch" role="radiogroup" aria-label="{{revealStyleLabel}}" data-tooltip="{{revealStyleLabel}}">
+                  {{#each revealModeOptions}}
+                    <label class="combater-intel-reveal-option {{#if checked}}is-selected{{/if}}" data-tooltip="{{hint}}">
+                      <input type="radio" name="{{inputName}}" value="{{id}}" data-intel-reveal-mode {{#if checked}}checked{{/if}}>
+                      <span>{{shortLabel}}</span>
+                    </label>
+                  {{/each}}
+                </div>
+              {{/if}}
+            </header>
+
+            {{#if knowledgeGrid}}
+              {{#with knowledgeGrid}}
+                <details class="combater-intel-who">
+                  <summary><i class="fa-solid fa-table-cells" aria-hidden="true"></i> <strong>{{title}}</strong> <span class="combater-intel-who-count">{{countLabel}}</span><i class="fa-solid fa-chevron-down combater-intel-who-chevron" aria-hidden="true"></i></summary>
+                  {{#if hasRows}}
+                    <div class="combater-intel-who-scroll">
+                      <table class="combater-intel-who-table">
+                        <thead>
+                          <tr>
+                            <th></th>
+                            {{#each columns}}
+                              <th scope="col" data-tooltip="{{label}}">
+                                {{#if img}}<img src="{{img}}" alt="">{{/if}}<span class="combater-intel-who-name">{{label}}</span>
+                              </th>
+                            {{/each}}
+                          </tr>
+                        </thead>
+                        {{#each groups}}
+                          <tbody>
+                            <tr class="combater-intel-who-group"><th colspan="{{../colspan}}" scope="rowgroup">{{label}}</th></tr>
+                            {{#each rows}}
+                              <tr class="{{#if isFalse}}is-false{{/if}}">
+                                <th scope="row">{{label}}{{#if isFalse}} <span class="combater-intel-who-false">{{../../falseTag}}</span>{{/if}}</th>
+                                {{#each cells}}
+                                  <td class="is-{{kind}}">{{#if kind}}<i class="fa-solid {{icon}}" data-tooltip="{{label}}" aria-label="{{label}}"></i>{{/if}}</td>
+                                {{/each}}
+                              </tr>
+                            {{/each}}
+                          </tbody>
+                        {{/each}}
+                      </table>
+                    </div>
+                  {{else}}
+                    <p class="combater-intel-who-empty">{{emptyLabel}}</p>
+                  {{/if}}
+                </details>
+              {{/with}}
+            {{/if}}
+
+            {{#if ../editable}}
+              <div class="combater-intel-editor">
+                <div class="combater-intel-category-list">
+                  {{#each categories}}
+                    <section class="combater-intel-category {{#if checked}}is-known{{/if}} {{#if requested}}is-requested{{/if}}" data-intel-category="{{id}}">
+                      <header class="combater-intel-category-head">
+                        <button
+                          type="button"
+                          class="combater-intel-category-mark sf-btn is-icon"
+                          data-intel-reveal-category
+                          data-tooltip="{{revealAllLabel}}"
+                          aria-label="{{revealAllLabel}}"
+                        >
+                          <i class="fa-solid {{markIcon}}"></i>
+                        </button>
+                        <span class="combater-intel-category-text">
+                          <strong class="sf-label">{{label}}</strong>
+                          {{#if requested}}<small class="combater-intel-requested-tag"><i class="fa-solid fa-brain"></i> {{requestedLabel}}</small>{{/if}}
+                        </span>
+                      </header>
+                      <div class="combater-intel-facts" data-intel-false-list>
+                        {{#each facts}}
+                          <label class="combater-intel-fact sf-state {{#if checked}}is-known is-good{{else}}{{#unless partial}}is-dashed{{/unless}}{{/if}} {{#if isNone}}is-none{{/if}} {{#if locked}}is-party-known is-sunk{{/if}} {{#if partial}}is-partial{{/if}}" data-intel-fact {{#if locked}}data-tooltip="{{lockedLabel}}"{{else}}{{#if partial}}data-tooltip="{{knownByLabel}}"{{/if}}{{/if}}>
+                            <input type="checkbox" name="{{inputName}}" value="{{id}}" data-intel-known="{{#if known}}true{{else}}false{{/if}}" {{#if checked}}checked{{/if}} {{#if locked}}disabled{{/if}}>
+                            <span class="combater-intel-fact-mark">
+                              <i class="fa-solid {{#if checked}}fa-check{{else}}{{#if partial}}fa-user{{else}}fa-lock{{/if}}{{/if}}"></i>
+                            </span>
+                            <span data-intel-fact-label data-exact-label="{{exactLabel}}" data-band-label="{{bandLabel}}">{{label}}</span>
+                            {{#if extreme}}<i class="fa-solid {{extremeIcon}} combater-intel-extreme is-{{extreme}}" data-tooltip="{{extremeLabel}}" aria-label="{{extremeLabel}}"></i>{{/if}}
+                            {{#if uuid}}<button type="button" class="combater-intel-info sf-btn is-quiet is-icon" data-intel-ability-info="{{uuid}}" data-tooltip="{{infoLabel}}" aria-label="{{infoLabel}}"><i class="fa-solid fa-circle-info"></i></button>{{/if}}
+                          </label>
+                        {{/each}}
+                        {{#each falseInformation}}
+                          <span
+                            class="combater-intel-false-chip sf-state is-bad {{#if revealed}}is-revealed{{else}}is-prepared{{/if}}"
+                            data-intel-false-record-entry="{{entryIndex}}"
+                            data-intel-false-record="{{id}}"
+                            data-intel-false-category="{{category}}"
+                            data-intel-false-revealed="{{revealed}}"
+                            data-intel-false-fact-id="{{factId}}"
+                            data-intel-false-fact-label="{{chipFactLabel}}"
+                            data-intel-false-amount="{{value}}"
+                            {{#if sourceLabel}}data-tooltip="{{sourceLabel}}"{{/if}}
+                          >
+                            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                            <span data-intel-false-chip-label>{{chipLabel}}</span>
+                            {{#if canReveal}}
+                              <button type="button" class="combater-intel-toggle-false sf-btn is-quiet is-icon {{#if revealed}}is-revealed{{/if}}" data-intel-toggle-false aria-label="{{revealLabel}}" data-tooltip="{{revealLabel}}">
+                                <i class="fa-solid {{#if revealed}}fa-eye{{else}}fa-eye-slash{{/if}}"></i>
+                              </button>
+                            {{/if}}
+                            <button type="button" class="combater-intel-remove-false sf-btn is-quiet is-icon" data-intel-remove-false aria-label="Delete false information" data-tooltip="Delete false information">
+                              <i class="fa-solid fa-xmark"></i>
+                            </button>
+                          </span>
+                        {{/each}}
+                      </div>
+                      <button
+                        type="button"
+                        class="combater-intel-add-false sf-btn is-small"
+                        data-intel-add-false
+                        data-tooltip="{{addFalseInformationLabel}}"
+                        aria-label="{{addFalseInformationLabel}}"
+                      >
+                        <i class="fa-solid fa-plus"></i><span>{{addFalseShortLabel}}</span>
+                      </button>
+                      <div class="combater-intel-false-draft" data-intel-false-draft {{#unless falseDraftOpen}}hidden{{/unless}}>
+                        <span class="combater-intel-false-draft-label"><i class="fa-solid fa-triangle-exclamation"></i> {{falseInformationLabel}}</span>
+                        <span class="sf-select">
+                          <select data-intel-false-fact aria-label="{{falseInformationLabel}}">
+                            <option value="">Choose false {{label}} fact</option>
+                            {{#each falseOptions}}<option value="{{id}}">{{label}}</option>{{/each}}
+                          </select>
+                          <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                        </span>
+                        {{#if falseHasValue}}
+                          <label class="combater-intel-false-value">
+                            <span>{{#if falseIsDc}}DC{{else}}Value{{/if}}</span>
+                            <input type="text" inputmode="numeric" pattern="[0-9]*" class="sf-input" data-intel-false-value aria-label="{{#if falseIsDc}}DC{{else}}Value{{/if}}">
+                          </label>
+                        {{/if}}
+                        <button type="button" class="combater-intel-false-confirm sf-btn is-icon" data-intel-false-confirm data-tooltip="{{addFalseConfirmLabel}}" aria-label="{{addFalseConfirmLabel}}"><i class="fa-solid fa-plus"></i></button>
+                        <button type="button" class="combater-intel-false-cancel sf-btn is-quiet is-icon" data-intel-false-cancel data-tooltip="{{cancelFalseLabel}}" aria-label="{{cancelFalseLabel}}"><i class="fa-solid fa-xmark"></i></button>
+                      </div>
+                      <template data-intel-false-template>
+                        <span
+                          class="combater-intel-false-chip sf-state is-bad {{#if falseDefaultRevealed}}is-revealed{{else}}is-prepared{{/if}}"
+                          data-intel-false-record
+                          data-intel-false-revealed="{{falseDefaultRevealed}}"
+                          data-falsedc="{{falseIsDc}}"
+                        >
+                          <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                          <span data-intel-false-chip-label></span>
+                          {{#if canRevealFalseInformation}}
+                            <button type="button" class="combater-intel-toggle-false sf-btn is-quiet is-icon {{#if falseDefaultRevealed}}is-revealed{{/if}}" data-intel-toggle-false aria-label="Toggle misinformation visibility" data-tooltip="Toggle misinformation visibility">
+                              <i class="fa-solid {{#if falseDefaultRevealed}}fa-eye{{else}}fa-eye-slash{{/if}}"></i>
+                            </button>
+                          {{/if}}
+                          <button type="button" class="combater-intel-remove-false sf-btn is-quiet is-icon" data-intel-remove-false aria-label="Delete false information" data-tooltip="Delete false information">
+                            <i class="fa-solid fa-xmark"></i>
+                          </button>
+                        </span>
+                      </template>
+                    </section>
+                  {{/each}}
+                  {{#with details}}
+                    <section class="combater-intel-category combater-intel-details {{#if revealed}}is-known{{/if}}" data-intel-details data-intel-details-auto="{{autoReveal}}">
+                      <header class="combater-intel-category-head">
+                        <button type="button" class="combater-intel-category-mark sf-btn is-icon" data-intel-details-toggle data-tooltip="{{toggleLabel}}" aria-label="{{toggleLabel}}">
+                          <i class="fa-solid {{#if revealed}}fa-check{{else}}fa-plus{{/if}}"></i>
+                        </button>
+                        <input type="checkbox" name="{{inputName}}.revealed" data-intel-details-revealed {{#if revealed}}checked{{/if}} hidden>
+                        <span class="combater-intel-category-text">
+                          <strong class="sf-label">{{label}}</strong>
+                          <small data-intel-details-status>{{statusLabel}}</small>
+                        </span>
+                      </header>
+                      <textarea class="combater-intel-details-text sf-input" name="{{inputName}}" rows="3" maxlength="4000" placeholder="{{placeholder}}" data-intel-details-text>{{text}}</textarea>
+                    </section>
+                  {{/with}}
+                </div>
+                {{#unless @root.singleEntry}}
+                <div class="combater-intel-entry-tools">
+                  <button
+                    type="button"
+                    class="combater-intel-reveal-all sf-btn"
+                    data-intel-reveal-all
+                    data-tooltip="{{revealAllTooltip}}"
+                    aria-label="{{revealAllLabel}}"
+                  >
+                    <i class="fa-solid fa-check-double"></i>
+                    <span>{{revealAllLabel}}</span>
+                  </button>
+                  {{#if canResetAttempts}}
+                    <button
+                      type="button"
+                      class="combater-intel-reset-attempts sf-btn"
+                      data-intel-reset-attempts="{{index}}"
+                      data-tooltip="{{resetAttemptsTooltip}}"
+                      aria-label="{{resetAttemptsLabel}}"
+                    >
+                      <i class="fa-solid fa-rotate-left"></i>
+                      <span>{{resetAttemptsLabel}}</span>
+                    </button>
+                  {{/if}}
+                </div>
+                {{/unless}}
+              </div>
+            {{else}}
+              <div class="combater-intel-revealed">
+                {{#unless hasRevealed}}<p class="combater-intel-unknown sf-empty"><i class="fa-solid fa-lock" aria-hidden="true"></i>{{noneKnownLabel}}</p>{{/unless}}
+                {{#each categories}}
+                  {{#if hasValues}}
+                  <section class="combater-intel-revealed-section sf-row">
+                    <h4>{{label}}</h4>
+                    {{#if hasValues}}
+                      <ul>
+                        {{#each revealedItems}}
+                          <li class="sf-state {{#if isFalse}}is-bad is-false-information{{else}}is-good{{/if}}" {{#if tooltip}}data-tooltip="{{tooltip}}"{{/if}}>
+                            {{#if isFalse}}<i class="fa-solid fa-triangle-exclamation"></i>{{/if}}
+                            <span>{{label}}</span>
+                            {{#if extreme}}<i class="fa-solid {{extremeIcon}} combater-intel-extreme is-{{extreme}}" data-tooltip="{{extremeLabel}}" aria-label="{{extremeLabel}}"></i>{{/if}}
+                            {{#if uuid}}<button type="button" class="combater-intel-info sf-btn is-quiet is-icon" data-intel-ability-info="{{uuid}}" data-tooltip="{{infoLabel}}" aria-label="{{infoLabel}}"><i class="fa-solid fa-circle-info"></i></button>{{/if}}
+                          </li>
+                        {{/each}}
+                      </ul>
+                    {{/if}}
+                  </section>
+                  {{/if}}
+                {{/each}}
+                {{#if details.visible}}
+                  <section class="combater-intel-revealed-section combater-intel-details-revealed sf-row">
+                    <h4>{{details.label}}</h4>
+                    <p class="combater-intel-details-note">{{details.text}}</p>
+                  </section>
+                {{/if}}
+              </div>
+            {{/if}}
+          </article>
+        {{/each}}
+      </div>
+    </form>
+  {{else}}
+    <p class="combater-intel-empty sf-empty">{{noTargetsLabel}}</p>
+  {{/if}}
+
+  <footer class="sf-foot">
+    {{#if editable}}
+      {{#with singleEntry}}
+        {{#if canResetAttempts}}
+          <button type="button" class="combater-intel-reset-attempts sf-btn is-quiet" data-intel-reset-attempts="{{index}}" data-tooltip="{{resetAttemptsTooltip}}" aria-label="{{resetAttemptsLabel}}">
+            <i class="fa-solid fa-rotate-left"></i>
+            <span>{{resetAttemptsLabel}}</span>
+          </button>
+        {{/if}}
+        <button type="button" class="combater-intel-reveal-all sf-btn" data-intel-reveal-all data-tooltip="{{revealAllTooltip}}" aria-label="{{revealAllLabel}}">
+          <i class="fa-solid fa-check-double"></i>
+          <span>{{revealAllLabel}}</span>
+        </button>
+      {{/with}}
+      <button type="button" class="sf-btn" data-intel-close>{{cancelLabel}}</button>
+      <button type="button" class="sf-btn is-primary" data-intel-save data-save-label="{{saveLabel}}" data-save-changes-label="{{saveChangesLabel}}">
+        <i class="fa-solid fa-floppy-disk"></i>
+        <span data-intel-save-label>{{saveLabel}}</span>
+      </button>
+    {{else}}
+      <button type="button" class="sf-btn" data-intel-close>{{closeLabel}}</button>
+    {{/if}}
+  </footer>
+</div>

@@ -1,0 +1,36 @@
+<div class="combater-loadout-shell">
+  <p class="combater-loadout-help">{{help}}</p>
+
+  <div class="combater-loadout-body">
+    {{#if hasRecommendations}}
+      {{#each recommendations}}
+        <article class="combater-loadout-card">
+          <div class="combater-loadout-swap" data-tooltip="{{summary}}">
+            {{#if best}}<span class="sf-state"><i class="fa-solid fa-star"></i> {{bestLabel}}</span>{{/if}}
+            <span class="combater-loadout-item is-held">
+              {{#if heldItemImg}}<img src="{{heldItemImg}}" alt="">{{/if}}
+              <span>{{heldItemName}}</span>
+            </span>
+            <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+            <span class="combater-loadout-item is-draw">
+              {{#if drawItemImg}}<img src="{{drawItemImg}}" alt="">{{/if}}
+              <strong>{{drawItemName}}</strong>
+            </span>
+          </div>
+          <button type="button" class="sf-btn is-small" data-apply-loadout="{{id}}" data-tooltip="{{fitTooltip}}">
+            <i class="fa-solid fa-plus"></i> {{addLabel}}
+          </button>
+          <ul class="combater-loadout-reasons">
+            {{#each reasons}}<li>{{this}}</li>{{/each}}
+          </ul>
+        </article>
+      {{/each}}
+    {{else}}
+      <p class="sf-empty"><i class="fa-solid fa-circle-check"></i> {{empty}}</p>
+    {{/if}}
+  </div>
+
+  <footer class="sf-foot">
+    <button type="button" class="sf-btn" data-loadout-close>{{closeLabel}}</button>
+  </footer>
+</div>
