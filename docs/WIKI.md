@@ -25,10 +25,10 @@ This guide starts with a short first turn. After that, each section covers one p
 
 ## Install
 
-You need Foundry VTT v14 (build 14.371 or later) and the Starfinder 2e system 1.7.2 or later. You also need the SF2e Toolkit module, which holds the look shared by the SF2e modules.
+You need Foundry VTT v14 (build 14.371 or later) and the Starfinder 2e system 1.7.2 or later. You also need the [SF2e Toolkit](https://github.com/brunocalado/sf2e-toolkit) module, which holds the look shared by the SF2e modules.
 
 1. In Foundry's setup screen, open **Add-on Modules** and click **Install Module**.
-2. Search for SF2e Combater, or paste this manifest link:
+2. Paste this manifest link:
 
    ```
    https://github.com/brunocalado/sf2e-combater/releases/latest/download/module.json
