@@ -4,6 +4,8 @@ In the middle of a Starfinder 2e fight it is easy to lose track of how many acti
 
 SF2e Combater counts the actions for you. It can also suggest a full turn, show it on the map, and run it one step at a time with undo. A third part records what each character has learned about each enemy.
 
+![Obozaya's planned turn, a Stride and two Strikes, in the SF2e Combater window, with the 20-foot path drawn on the map](docs/images/turn-plan.webp)
+
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-Donate-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/mestredigital) [![More Modules](https://img.shields.io/badge/Foundry%20VTT-More%20Modules-red?style=for-the-badge&logo=gamepad)](https://mestredigital.online/pages/projetos-en)
 
 **[Read the user guide](docs/WIKI.md)**
@@ -16,6 +18,8 @@ The GM can turn each of the first three parts on or off, and decides how much pl
 - The turn planner builds a turn from the creature's sheet and the map. You can accept it, change it, or pick the actions yourself. Every step uses the system's own rolls.
 - The Intel tracker handles Recall Knowledge and keeps what each character knows. The suggestions a player gets use only what their character has learned.
 - The Starfinder automation handles force fields, the mystic's vitality network, environmental protection, battery recharging and the ammunition of Area Fire and Auto-Fire. Each has its own setting.
+
+![The Recall Knowledge Intel window, where the GM ticks the facts the party learned about a Jinsul Warblooded](docs/images/intel-window.webp)
 
 Suggestions come from fixed rules that run in your browser. There is no AI and no cloud service: nothing is sent anywhere.
 

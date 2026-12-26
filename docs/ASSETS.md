@@ -23,3 +23,11 @@ installed, and stay under the licences those are distributed with.
 
 The flanking diagrams in the settings are drawn in code (inline SVG) and are part of the module, under
 its GPL-3.0 licence.
+
+## Documentation images
+
+The files in `docs/images/` are screenshots of the module running in Foundry VTT, taken for the README
+and the wiki. They are not in the release zip. The character and creature pictures they show
+come with the sf2e system and Foundry VTT and stay under their own terms. The deck map in
+`turn-plan.webp` is from [SF2e Starship Battle](https://github.com/brunocalado/sf2e-sbattle),
+© 2026 Mestre Digital, CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/).

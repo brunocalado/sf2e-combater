@@ -126,6 +126,8 @@ A plan is a list of steps for one turn. You can build it with Auto-fill, by hand
 
 Auto-fill reads the creature's sheet and the map, and builds a turn that fits the actions left.
 
+![Obozaya's planned turn, a Stride and two Strikes, in the SF2e Combater window, with the 20-foot path drawn on the map](images/turn-plan.webp)
+
 - **Click** to fill the empty part of the plan. Steps you added yourself stay.
 - **Shift-click** to throw the plan away and build a new one.
 - Use the arrows in **Plan 1 of 3** to see other good turns.
@@ -175,6 +177,8 @@ A plan is cleared when the creature's turn ends.
 ## Pick actions in the browser
 
 Click **Browse** to open the action browser in its own window. The tabs split the actions by cost: **1 Action**, **2 Actions**, **3 Actions**, **Free** and **Reaction**.
+
+![The action browser, with tabs by action cost and a button to add each action to the plan](images/action-browser.webp)
 
 - Click **+** to add an action to the plan.
 - Open a row to see its details, add it as an uncounted action, open its sheet, or hide it from Auto-fill.
@@ -285,6 +289,8 @@ To read what you know, click the brain on the creature's row in the combat track
 1. When a player rolls, a window compares the roll with the skill and Lore DCs. It suggests a result, but you choose.
 2. The Intel window opens with the question's category marked.
 3. Click the facts the character learns, then save.
+
+![The Recall Knowledge Intel window, where the GM ticks the facts the party learned about a Jinsul Warblooded](images/intel-window.webp)
 
 In the Intel window you can also:
 
