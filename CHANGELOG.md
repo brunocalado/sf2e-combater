@@ -1,4 +1,4 @@
-# Unreleased
+# 0.0.1
 
 - [Fixed] Auto-fill with the weapons stowed planned a Draw and a Strike that could not run ("Action is no longer available"). It also no longer plans to draw a grenade and Strike with it: a grenade has no Strike.
 - [Fixed] A creature with the minion trait, such as a summoned one, has 2 actions a turn and no reactions, instead of 3 and a reaction.
